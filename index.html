@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iron &amp; Steel: An Illustrated History</title>
+<meta name="claude:search" content="Landing page and timeline for an illustrated encyclopedia of iron and steelmaking history, from the Iron Age bloomery and the ancient Chinese blast furnace to crucible steel, puddling, the Bessemer converter, the open hearth, the electric arc furnace and the basic oxygen furnace. Each entry is an interactive three.js reconstruction.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f3ede4;--muted:#b9ad9e;--dim:#7d7368;--glass:rgba(24,21,19,.72);--line:rgba(255,238,215,.13);--hot:#ff8a3d;--serif:"Cormorant Garamond",Georgia,"Palatino Linotype",serif;--sans:Inter,"Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{background:#0d0b0a}
+body{margin:0;color:var(--ink);font:15px/1.55 var(--sans);min-height:100vh;
+  background:radial-gradient(1100px 520px at 50% -120px,rgba(255,120,40,.20),transparent 70%),radial-gradient(700px 400px at 85% 110%,rgba(255,90,30,.07),transparent 70%),#0d0b0a}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--hot);outline-offset:3px}
+.wrap{max-width:980px;margin:0 auto;padding:0 24px}
+
+/* hero */
+header{padding:84px 0 40px;text-align:center;position:relative}
+.kicker{color:var(--hot);font-weight:600;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
+h1{font:600 clamp(44px,8vw,84px)/1 var(--serif);margin:12px 0 14px;text-shadow:0 0 40px rgba(255,138,61,.25)}
+.lede{max-width:620px;margin:0 auto;color:#ddd2c4;font-size:17px}
+.progress{margin:28px auto 0;display:inline-flex;align-items:center;gap:12px;background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:13.5px;color:var(--muted)}
+.bar{width:140px;height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c2410c,var(--hot));box-shadow:0 0 10px var(--hot);transition:width .8s}
+.sparks{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.sparks span{position:absolute;bottom:0;width:3px;height:3px;border-radius:50%;background:#ffb36b;box-shadow:0 0 8px #ff8a3d;opacity:0;animation:rise linear infinite}
+@keyframes rise{0%{transform:translate(0,0);opacity:0}10%{opacity:.9}100%{transform:translate(var(--dx),-340px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.sparks{display:none}}
+
+/* timeline */
+main{padding:20px 0 60px}
+.era{margin:36px 0 8px;display:flex;align-items:baseline;gap:14px}
+.era h2{font:600 30px/1 var(--serif);margin:0}
+.era span{color:var(--dim);font-size:13px}
+.tl{list-style:none;margin:0;padding:0;position:relative}
+.tl::before{content:"";position:absolute;left:131px;top:0;bottom:0;width:1px;background:linear-gradient(var(--line),var(--line))}
+.entry{display:grid;grid-template-columns:116px 32px 1fr;align-items:start;padding:10px 0}
+.date{text-align:right;white-space:nowrap;font:600 21px/1.2 var(--serif);color:var(--muted);padding-top:18px}
+.date small{display:block;font:500 11.5px/1.3 var(--sans);color:var(--dim);letter-spacing:.06em}
+.node{position:relative;height:100%}
+.node::after{content:"";position:absolute;left:10px;top:25px;width:11px;height:11px;border-radius:50%;background:#0d0b0a;border:1px solid rgba(255,238,215,.3)}
+.card{display:block;text-decoration:none;border:1px solid var(--line);border-radius:14px;padding:16px 20px;background:rgba(255,255,255,.025);transition:background .25s,border-color .25s,transform .25s}
+.card h3{font:600 26px/1.1 var(--serif);margin:0 0 4px}
+.card p{margin:0;color:var(--muted);font-size:14.5px}
+.card .meta{margin-top:10px;display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:600}
+.tag{border-radius:999px;padding:3px 10px;border:1px solid var(--line);color:var(--dim);font-weight:500}
+
+.entry.built .date{color:var(--ink)}
+.entry.built .node::after{background:var(--hot);border-color:var(--hot);box-shadow:0 0 0 4px rgba(255,138,61,.18),0 0 14px rgba(255,138,61,.8)}
+.entry.built .card{background:linear-gradient(135deg,rgba(255,138,61,.10),rgba(255,255,255,.02) 60%);border-color:rgba(255,138,61,.32)}
+.entry.built .card:hover{border-color:rgba(255,138,61,.7);background:linear-gradient(135deg,rgba(255,138,61,.18),rgba(255,255,255,.03) 60%);transform:translateX(3px)}
+.entry.built .tag{color:#fff;border-color:rgba(255,138,61,.5);background:rgba(255,138,61,.15)}
+.entry.built .go{color:var(--hot)}
+.entry.planned .card{cursor:default}
+.entry.planned h3{color:#cfc5b8}
+.entry.planned p{color:var(--dim)}
+.entry.checking .tag{opacity:.5}
+
+.note{margin:40px 0 0;padding:14px 18px;border:1px dashed var(--line);border-radius:12px;color:var(--dim);font-size:13px}
+.note[hidden]{display:none}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);font-size:12.5px;text-align:center}
+
+@media (max-width:640px){
+  header{padding:56px 0 26px}
+  .lede{font-size:15.5px}
+  .tl::before{left:15px}
+  .entry{grid-template-columns:32px 1fr;grid-template-areas:"node date" "node card"}
+  .node{grid-area:node}
+  .node::after{left:10px;top:8px}
+  .date{grid-area:date;text-align:left;padding:2px 0 6px;font-size:18px}
+  .date small{display:inline;margin-left:8px}
+  .card{grid-area:card;padding:14px 16px}
+  .card h3{font-size:23px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="sparks" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="kicker">An illustrated encyclopedia</div>
+    <h1>Iron &amp; Steel</h1>
+    <p class="lede">Three thousand years of furnaces, from the clay bloomery to the oxygen converter. Each entry is an interactive 3D reconstruction you can orbit, cut open and step through.</p>
+    <div class="progress" id="progress" aria-live="polite"><span id="count">Checking entries…</span><div class="bar"><i id="fill"></i></div></div>
+  </div>
+</header>
+
+<main class="wrap" id="timeline"></main>
+<div class="wrap"><p class="note" id="offline" hidden>This browser couldn't check whether some entries are finished, so they're shown as links. An unfinished one opens an empty folder.</p></div>
+
+<footer class="wrap">Reconstructions are built with three.js. Dates are approximate for ancient entries.</footer>
+
+<script>
+/* ─────────────────────────────────────────────────────────────────────────
+   TOPICS: one line per folder. This is the only list to edit.
+
+   - `dir` must match the folder name: (year + 10000)-slug, see CLAUDE.md.
+     The year and the BCE/CE label are computed from it.
+   - `title` and `blurb` are fallbacks. Once a folder has an index.html,
+     the page's own <h1> and subtitle (<header class="title"> p) replace them.
+   - `date` (optional) overrides the computed label, e.g. "c. 1200 BCE".
+   - Whether an entry is finished is NOT stored here: it is detected by
+     requesting <dir>/index.html. An empty folder shows as "In preparation".
+   ───────────────────────────────────────────────────────────────────────── */
+const TOPICS = [
+  { dir: "08800-bloomery",               date: "c. 1200 BCE", title: "Bloomery",
+    blurb: "How Iron Age smelters made iron without ever melting it." },
+  { dir: "09500-blast-furnace-china",    date: "c. 500 BCE", title: "Chinese Blast Furnace",
+    blurb: "Liquid cast iron from tall clay shafts and water-powered bellows, centuries before Europe." },
+  { dir: "09700-crucible-steel-india",   date: "c. 300 BCE", title: "Crucible Steel in India",
+    blurb: "Iron and carbon sealed in clay crucibles to make wootz, the high-carbon steel later forged into Damascus blades." },
+  { dir: "11150-blast-furnace-europe",   title: "Blast Furnace in Europe",
+    blurb: "Water-powered furnaces of medieval Europe make cast iron, then refine it into wrought iron at the finery." },
+  { dir: "11709-blast-furnace-coke",     title: "Coke Blast Furnace",
+    blurb: "Abraham Darby smelts iron with coke at Coalbrookdale, freeing ironmaking from charcoal and forests." },
+  { dir: "11740-crucible-steel-england", title: "Crucible Steel in Sheffield",
+    blurb: "Benjamin Huntsman melts blister steel in crucibles to make the first uniform cast steel in Europe." },
+  { dir: "11784-puddling-furnace",       title: "Puddling Furnace",
+    blurb: "Henry Cort's reverberatory furnace, where a puddler stirs pig iron until it turns to wrought iron." },
+  { dir: "11856-bessemer-converter",     title: "Bessemer Converter",
+    blurb: "Air blown through molten pig iron burns out the carbon in minutes: cheap steel by the ton." },
+  { dir: "11865-open-hearth-furnace",    title: "Open-Hearth Furnace",
+    blurb: "The Siemens–Martin regenerative furnace: slower than Bessemer, but controllable, and it can melt scrap." },
+  { dir: "11900-electric-arc-furnace",   title: "Electric Arc Furnace",
+    blurb: "Héroult's furnace melts steel with electric arcs, and later turns scrap into new steel." },
+  { dir: "11952-basic-oxygen-furnace",   title: "Basic Oxygen Furnace",
+    blurb: "A lance of pure oxygen at Linz converts a whole heat of iron to steel in about twenty minutes." },
+];
+
+/* Eras: first one whose `until` is greater than the year wins. */
+const ERAS = [
+  { name: "The ancient world",      range: "before 500 CE", until: 500 },
+  { name: "Charcoal to coke",       range: "500–1780",      until: 1780 },
+  { name: "The industrial furnace", range: "1780–1855",     until: 1855 },
+  { name: "The age of steel",       range: "1855 onward",   until: Infinity },
+];
+
+/* ── helpers ─────────────────────────────────────────────────────────── */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function parseDir(dir) {
+  const m = /^(\d{5})-(.+)$/.exec(dir);
+  if (!m) return null;
+  const year = +m[1] - 10000;                       // 1709 → 11709, 300 BCE → 09700
+  return { year, slug: m[2] };
+}
+function yearLabel(y) { return y < 0 ? `${-y} BCE` : y < 1000 ? `${y} CE` : String(y); }
+function titleFromSlug(slug) { return slug.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" "); }
+
+/* ── build model ─────────────────────────────────────────────────────── */
+const entries = TOPICS.map((t) => {
+  const p = parseDir(t.dir);
+  if (!p) { console.warn("Bad folder name (expected year+10000-slug):", t.dir); return null; }
+  return {
+    ...t, year: p.year,
+    title: t.title || titleFromSlug(p.slug),
+    dateLabel: t.date || yearLabel(p.year),
+    blurb: t.blurb || "",
+    state: "checking",
+  };
+}).filter(Boolean).sort((a, b) => a.year - b.year);
+
+/* ── render ──────────────────────────────────────────────────────────── */
+function cardInner(e) {
+  const tag = e.state === "built" ? "Interactive 3D" : e.state === "checking" ? "…" : e.state === "unknown" ? "Status unknown" : "In preparation";
+  const go = e.state === "built" || e.state === "unknown" ? `<span class="go">Open reconstruction →</span>` : "";
+  return `<h3>${esc(e.title)}</h3><p>${esc(e.blurb)}</p><div class="meta"><span class="tag">${tag}</span>${go}</div>`;
+}
+function render() {
+  const out = [];
+  let era = null;
+  for (const e of entries) {
+    const er = ERAS.find((x) => e.year < x.until);
+    if (er !== era) {
+      if (era) out.push("</ol>");
+      era = er;
+      out.push(`<section class="era"><h2>${esc(er.name)}</h2><span>${esc(er.range)}</span></section><ol class="tl">`);
+    }
+    const linked = e.state === "built" || e.state === "unknown";
+    const card = linked
+      ? `<a class="card" href="${encodeURI(e.dir)}/">${cardInner(e)}</a>`
+      : `<div class="card" aria-disabled="true">${cardInner(e)}</div>`;
+    out.push(`<li class="entry ${e.state}"><div class="date">${esc(e.dateLabel)}</div><div class="node"></div>${card}</li>`);
+  }
+  if (era) out.push("</ol>");
+  $("#timeline").innerHTML = out.join("");
+
+  const built = entries.filter((e) => e.state === "built").length;
+  const pending = entries.some((e) => e.state === "checking");
+  const unknown = entries.some((e) => e.state === "unknown");
+  $("#count").textContent = unknown ? `${entries.length} entries planned`
+    : pending ? "Checking entries…" : `${built} of ${entries.length} entries built`;
+  $("#fill").style.width = unknown ? "0" : `${(100 * built) / entries.length}%`;
+}
+
+/* ── detect which folders have a page, and read its own title ───────── */
+async function probe(e) {
+  try {
+    const r = await fetch(`${encodeURI(e.dir)}/index.html`, { cache: "no-store" });
+    if (!r.ok) { e.state = "planned"; return; }
+    const html = await r.text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const h1 = doc.querySelector("header.title h1, h1");
+    const sub = doc.querySelector("header.title p");
+    if (h1 && h1.textContent.trim()) e.title = h1.textContent.trim();
+    if (sub && sub.textContent.trim()) e.blurb = sub.textContent.trim();
+    e.state = "built";
+  } catch {
+    e.state = "unknown";                     // file:// or network error
+  }
+}
+
+/* Opened by double-click (file://): fetch() is blocked, but a <link
+   rel=stylesheet> still fires `load` for a file that exists and `error`
+   for one that doesn't (checked in Chromium). media="not all" keeps the
+   page's own CSS from applying here; the link is removed straight after.
+   The page's title can't be read this way, so the TOPICS fallbacks show. */
+function probeFile(e) {
+  return new Promise((done) => {
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.media = "not all";
+    const finish = (state) => { if (e.state !== "checking") return; e.state = state; l.remove(); done(); };
+    l.onload = () => finish("built");
+    l.onerror = () => finish("planned");
+    setTimeout(() => finish("unknown"), 4000);   // browser that never answers
+    l.href = `${encodeURI(e.dir)}/index.html`;
+    document.head.appendChild(l);
+  });
+}
+
+render();
+const check = location.protocol === "file:" ? probeFile : probe;
+Promise.all(entries.map((e) => check(e).then(render))).then(() => {
+  if (entries.some((e) => e.state === "unknown")) $("#offline").hidden = false;
+});
+
+/* ── embers ─────────────────────────────────────────────────────────── */
+(() => {
+  const box = $(".sparks");
+  for (let i = 0; i < 26; i++) {
+    const s = document.createElement("span");
+    s.style.left = `${10 + Math.random() * 80}%`;
+    s.style.setProperty("--dx", `${(Math.random() - 0.5) * 120}px`);
+    s.style.animationDuration = `${5 + Math.random() * 6}s`;
+    s.style.animationDelay = `${-Math.random() * 10}s`;
+    box.appendChild(s);
+  }
+})();
+</script>
+</body>
+</html>

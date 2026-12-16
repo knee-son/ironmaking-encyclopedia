@@ -1,0 +1,8 @@
+# Claude Code per-user settings
+.claude/settings.local.json
+
+# OS / editor junk
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
