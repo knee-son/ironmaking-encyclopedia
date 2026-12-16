@@ -15,8 +15,8 @@ Other schemes failed: a leading `-` or `BC`/`AD` prefix sorts BC years backwards
 
 | Folder | Date | State |
 |---|---|---|
-| `08800-bloomery` | ~1200 BCE | built (~2000 lines, Day/Dusk/Night) |
-| `09500-blast-furnace-china` | ~500 BCE (modelled on Han, Guxingzhen Furnace No. 1, ~100 CE) | built (~2500 lines, **dusk only**, by user choice) |
+| `08800-bloomery` | ~1200 BCE | built (~2000 lines, Day/Dusk/Night, opens on Day) |
+| `09500-blast-furnace-china` | ~500 BCE (modelled on Han, Guxingzhen Furnace No. 1, ~100 CE) | built (~2500 lines, Day/Dusk/Night, opens on Dusk) |
 | `09700-crucible-steel-india` … `11952-basic-oxygen-furnace` | | empty placeholders |
 
 ### Landing page (`/index.html`)
@@ -36,7 +36,7 @@ When adding a topic, keep to this scope (iron and steel), use the naming rule, a
 New entries should copy the bloomery page's structure and UI rather than start fresh. The China page did this.
 - **One file**, inline `<script type="module">` (local module files fail over `file://`). three.js **0.187.0** via importmap from `cdn.jsdelivr.net/npm/three@0.187.0/` (addons → `examples/jsm/`). Fonts: Cormorant Garamond + Inter (Google Fonts).
 - `<title>`, a `<meta name="claude:search" content="...">` description, h1 title + one-line subtitle.
-- UI: `#panel` text panel (bottom sheet on mobile ≤760px), `#tools` (Cutaway / Labels / Pause, plus time-of-day buttons where the page has them), `#nav` step arrows + dots + step name, `#hint`, `#loading`, CSS2D `.lbl` part labels and `.zone` labels. Keys: arrows, C, L, Space. Steps are addressable by URL hash.
+- UI: `#panel` text panel (bottom sheet on mobile ≤760px), `#tools`: an icon-only time-of-day toggle (sun / sunset / moon), a **Cross-section** toggle with an ⓘ note explaining what it shows, and a view-options dropdown (Labels, Pause, Sound with key hints). The reader-facing word is "cross-section", never "cutaway". With the cross-section on, outside labels stay; only labels on a clipped solid on the sliced-away half hide (`onClipped`), `#nav` step arrows + dots + step name, `#hint`, `#loading`, CSS2D `.lbl` part labels and `.zone` labels. Keys: arrows, C, L, Space. Steps are addressable by URL hash.
 - Code sections in order: helpers → renderer/composer (UnrealBloom + OutputPass, ACES, MSAA 4) → shared uniforms `SU` + `cutPlane` + `patchMat` → canvas textures → sky/fog/lights → terrain → furnace → bellows → workshop → particles/flames → PARTS/ZONES/CHEM/STAGES content → labels → state `S` → stage/camera/TOD functions → `tick()`.
 - **Sound**: an `AUD` block (just before the `window` debug handle) synthesises everything with Web Audio, with no sound files. HRTF panners sit at each source and the listener follows the camera. `build()` creates the sources and `frame(dt, rdt)` drives them from the sim state; `AUD.update(dt, rdt, S.paused)` is called in `tick()` before rendering. Sound starts on the first click or key press (autoplay rules). There is a `Sound` toggle (key M), and the setting is saved in `localStorage` (`ironworks-sound`). Pause silences the work but keeps the ambience. Use `Math.random`, never the page's seeded `rand`, so the visuals don't change. Check levels from `javascript_tool` with an `AnalyserNode` on `window.<page>.AUD.out` (RMS ≈ 0.04–0.09, no clipping); the click that starts audio has to be a real `computer` click.
 - Expose a debug handle on `window` (`window.bloomery`, `window.blastFurnace`) for checks from `javascript_tool`.

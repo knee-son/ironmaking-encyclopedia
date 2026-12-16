@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bloomery</title>
-<meta name="claude:search" content="An interactive 3D reconstruction of an ancient iron-smelting bloomery, built with three.js. Orbit a clay shaft furnace at dusk with working bellows, fire, smoke and molten slag, open a cutaway of its temperature zones, and step through a smelt from roasting the ore to hammering the bloom. Also called a bloomery furnace or Iron Age smelting hearth.">
+<meta name="claude:search" content="An interactive 3D reconstruction of an ancient iron-smelting bloomery, built with three.js. Orbit a clay shaft furnace by day, at dusk or at night, with working bellows, fire, smoke and molten slag, open a cross-section of its temperature zones, and step through a smelt from roasting the ore to hammering the bloom. Also called a bloomery furnace or Iron Age smelting hearth.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
@@ -32,15 +32,34 @@ button{font:inherit;color:inherit}
 #panel .note{font-size:13px;color:var(--muted);margin-top:8px}
 #panel .back{background:none;border:0;color:var(--hot);padding:0;margin:0 0 6px;cursor:pointer;font-weight:600;font-size:13px}
 #panel .back:hover{text-decoration:underline}
-#tools{position:fixed;right:18px;top:18px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
-#tools .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#tools{position:fixed;right:18px;top:18px;display:flex;flex-direction:column;gap:8px;align-items:flex-end;z-index:5}
+#tools .row{display:flex;gap:8px;align-items:center;justify-content:flex-end}
 .seg{display:flex;background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:999px;padding:3px}
-.seg button{background:none;border:0;border-radius:999px;padding:8px 14px;cursor:pointer;color:var(--muted);font-weight:500;font-size:13.5px;min-height:38px}
+.seg button{background:none;border:0;border-radius:999px;width:40px;height:38px;padding:0;cursor:pointer;color:var(--muted);display:grid;place-items:center}
+.seg button:hover{color:#fff}
 .seg button.on{background:rgba(255,138,61,.18);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,138,61,.45)}
+.ico{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tog{background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:999px;padding:8px 15px;cursor:pointer;color:var(--muted);font-weight:500;font-size:13.5px;min-height:44px;display:flex;align-items:center;gap:8px}
-.tog::before{content:"";width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.22)}
+.tog::before{content:"";width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.22);flex:none}
 .tog.on{color:#fff;border-color:rgba(255,138,61,.5)}
 .tog.on::before{background:var(--hot);box-shadow:0 0 10px var(--hot)}
+.xs{display:flex;align-items:center;background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:999px}
+.xs:has(.tog.on){border-color:rgba(255,138,61,.5)}
+.xs .tog{background:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;padding-right:6px}
+.ib{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:var(--muted);cursor:pointer;display:grid;place-items:center;padding:0;flex:none}
+.xs .ib{width:36px;height:36px;margin-right:4px;border:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.ib:hover,.ib[aria-expanded="true"]{color:#fff;background:rgba(255,138,61,.18)}
+.menu{position:relative}
+.drop{position:absolute;right:0;top:calc(100% + 8px);display:flex;flex-direction:column;gap:2px;min-width:176px;padding:6px;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.drop[hidden],.pop[hidden]{display:none}
+.drop .tog{background:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;border-radius:9px;min-height:40px;width:100%;text-align:left}
+.drop .tog:hover{background:rgba(255,255,255,.06)}
+.drop .tog span{flex:1}
+.drop kbd{font:500 11px var(--sans);color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+.pop{width:min(300px,calc(100vw - 20px));padding:12px 14px;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:12px;font-size:13.5px;line-height:1.5;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.pop b{display:block;font:600 18px/1.2 var(--serif);margin-bottom:4px}
+.pop p{margin:0 0 6px}
+.pop p:last-child{margin:0;color:var(--muted);font-size:12.5px}
 button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
 #nav{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:999px;padding:5px 6px;max-width:calc(100vw - 24px)}
 #nav .arrow{width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.06);cursor:pointer;display:grid;place-items:center;flex:none}
@@ -73,7 +92,8 @@ button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
   .title h1{font-size:32px}
   .title p{font-size:12.5px;max-width:60vw}
   #tools{right:10px;top:10px}
-  .seg button{padding:6px 10px;font-size:12.5px}
+  #tools .row{flex-direction:column;align-items:flex-end}
+  .seg button{width:36px;height:34px}
   .tog{padding:6px 11px;font-size:12.5px;min-height:38px}
   #panel{left:10px;right:10px;width:auto;top:auto;bottom:74px;max-height:34vh;padding:14px 16px 12px}
   #panel h2{font-size:24px}
@@ -100,15 +120,22 @@ button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
 </header>
 <aside id="panel" aria-live="polite"></aside>
 <div id="tools">
-  <div class="seg" role="group" aria-label="Time of day">
-    <button data-tod="day">Day</button><button data-tod="dusk" class="on">Dusk</button><button data-tod="night">Night</button>
-  </div>
   <div class="row">
-    <button class="tog" id="tCut" aria-pressed="false" title="Cut the furnace open (C)">Cutaway</button>
-    <button class="tog on" id="tLab" aria-pressed="true" title="Show labels (L)">Labels</button>
-    <button class="tog" id="tPause" aria-pressed="false" title="Pause animation (Space)">Pause</button>
-    <button class="tog on" id="tSnd" aria-pressed="true" title="Sound (M)">Sound</button>
+    <div class="seg" role="group" aria-label="Time of day"><button data-tod="day" class="on" aria-pressed="true" title="Day" aria-label="Day"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button><button data-tod="dusk" aria-pressed="false" title="Dusk" aria-label="Dusk"><svg class="ico" viewBox="0 0 24 24"><path d="M7 17a5 5 0 0 1 10 0"/><path d="M2.5 17h19M5 21h14M12 5.5v3M4.6 9.6l1.8 1.8M19.4 9.6l-1.8 1.8"/></svg></button><button data-tod="night" aria-pressed="false" title="Night" aria-label="Night"><svg class="ico" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button></div>
+    <div class="xs">
+      <button class="tog" id="tCut" aria-pressed="false" title="Slice the furnace open (C)">Cross-section</button>
+      <button class="ib" id="tCutInfo" aria-label="What the cross-section shows" title="What the cross-section shows" aria-expanded="false" aria-controls="cutInfo"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg></button>
+    </div>
+    <div class="menu">
+      <button class="ib" id="tMore" aria-label="View options" title="View options" aria-expanded="false" aria-controls="moreMenu"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+      <div class="drop" id="moreMenu" hidden>
+        <button class="tog on" id="tLab" aria-pressed="true"><span>Labels</span><kbd>L</kbd></button>
+        <button class="tog" id="tPause" aria-pressed="false"><span>Pause</span><kbd>Space</kbd></button>
+        <button class="tog on" id="tSnd" aria-pressed="true"><span>Sound</span><kbd>M</kbd></button>
+      </div>
+    </div>
   </div>
+  <div class="pop" id="cutInfo" role="note" hidden><b>Cross-section</b><p>Slices the furnace down the middle, as an archaeologist's section drawing would, so you can see inside the clay shaft: the charcoal and ore charge, the temperature zones, the gas rising through it, and the bloom of iron growing at the bottom.</p><p>The cut faces are shaded flat. Press C to toggle.</p></div>
 </div>
 <nav id="nav" aria-label="Steps of the smelt">
   <button class="arrow" id="prev" aria-label="Previous step"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -1695,15 +1722,27 @@ const zoneObjs = ZONES.map((z) => {
   return { obj, el, line, dot };
 });
 const raycaster = new THREE.Raycaster(), occluders = [body, plinth];
+// does a label mark something the cross-section slices? (its point lies within a solid that the cut plane clips)
+const _cb = new THREE.Box3();
+function onClipped(pos, margin) {
+  let hit = false;
+  scene.traverse((o) => {
+    if (hit || !o.isMesh) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (m && m.clippingPlanes && m.clippingPlanes.includes(cutPlane) && _cb.setFromObject(o).expandByScalar(margin).containsPoint(pos)) hit = true;
+  });
+  return hit;
+}
 function updateLabels(cutAmt) {
   const cutOn = cutAmt > 0.6;
   for (const L of labelObjs) {
-    const show = S.labels && (L.part.cut ? cutOn : (!cutOn || ['tuyere', 'bellows'].includes(L.key)));
+    // with the cross-section on, outside labels stay, unless they mark a solid on the half that was sliced away
+    const show = S.labels && (L.part.cut ? cutOn : (!cutOn || L.pos.z <= cutPlane.constant + 0.03 || !(L.clipped ??= onClipped(L.pos, 0.08)) || ['tuyere', 'bellows'].includes(L.key)));
     L.obj.visible = show;
     if (!show) continue;
     const d = camera.position.distanceTo(L.pos);
     raycaster.set(camera.position, _v.copy(L.pos).sub(camera.position).normalize()); raycaster.far = d;
-    const hit = L.part.cut ? [] : raycaster.intersectObjects(occluders, false);
+    const hit = L.part.cut ? [] : raycaster.intersectObjects(occluders, false).filter((h) => h.point.z <= cutPlane.constant);   // sliced-away walls hide nothing
     L.el.classList.toggle('hid', hit.length > 0 && hit[0].distance < d - 0.08);
   }
   for (const Z of zoneObjs) {
@@ -1742,7 +1781,13 @@ $('#prev').addEventListener('click', () => goStage(Math.max(0, S.stage - 1)));
 $('#next').addEventListener('click', () => goStage(Math.min(STAGES.length - 1, S.stage + 1)));
 function setCut(on) { S.cutT = on ? 1 : 0; const b = $('#tCut'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
 function setLabels(on) { S.labels = on; const b = $('#tLab'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
-function setPause(on) { S.paused = on; const b = $('#tPause'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Paused' : 'Pause'; }
+function setPause(on) { S.paused = on; const b = $('#tPause'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.firstElementChild.textContent = on ? 'Paused' : 'Pause'; }
+// the view-options dropdown and the cross-section note: one open at a time, closed by a click elsewhere or Escape
+const POPS = [['#tMore', '#moreMenu'], ['#tCutInfo', '#cutInfo']].map(([b, p]) => ({ b: $(b), p: $(p) }));
+function setPop(which) { POPS.forEach((o) => { const on = o === which; o.p.hidden = !on; o.b.setAttribute('aria-expanded', on); }); }
+POPS.forEach((o) => o.b.addEventListener('click', () => setPop(o.p.hidden ? o : null)));
+addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu, .xs, .pop')) setPop(null); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') setPop(null); });
 $('#tCut').addEventListener('click', () => setCut(S.cutT < 0.5));
 $('#tLab').addEventListener('click', () => setLabels(!S.labels));
 $('#tPause').addEventListener('click', () => setPause(!S.paused));
@@ -1855,8 +1900,8 @@ const TOD = {
 };
 const todIn = (o) => { const r = {}; for (const k in o) r[k] = typeof o[k] === 'string' ? C(o[k]) : Array.isArray(o[k]) ? V3(...o[k]).normalize() : o[k]; return r; };
 Object.keys(TOD).forEach((k) => { TOD[k] = todIn(TOD[k]); });
-const todCur = todIn({}); Object.keys(TOD.dusk).forEach((k) => { const v = TOD.dusk[k]; todCur[k] = v.clone ? v.clone() : v; });
-let todFrom = null, todTo = TOD.dusk, todT = 1;
+const todCur = todIn({}); Object.keys(TOD.day).forEach((k) => { const v = TOD.day[k]; todCur[k] = v.clone ? v.clone() : v; });
+let todFrom = null, todTo = TOD.day, todT = 1;
 function setTOD(name) {
   todFrom = {}; for (const k in todCur) todFrom[k] = todCur[k].clone ? todCur[k].clone() : todCur[k];
   todTo = TOD[name]; todT = reduceMotion ? 0.999 : 0;
@@ -2136,7 +2181,7 @@ const AUD = (() => {
     else if (ctx) { set(out.gain, 0, 0.06); setTimeout(() => { if (!A.on && ctx) ctx.suspend(); }, 400); }
   }
   const wake = (e) => {
-    if (!A.on || (e.target && e.target.id === 'tSnd')) return;
+    if (!A.on || (e.target && e.target.closest && e.target.closest('#tSnd'))) return;
     start(); if (ctx && ctx.state !== 'running' && !document.hidden) ctx.resume();
   };
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => addEventListener(ev, wake, { capture: true, passive: true }));
@@ -2196,7 +2241,7 @@ function tick(ts) {
   labelRenderer.render(scene, camera);
   if (firstFrame) { firstFrame = false; $('#loading').classList.add('gone'); performance.mark('bloomery-first-frame'); }
 }
-setTOD('dusk'); todT = 1;
+setTOD('day'); todT = 1;
 addEventListener('hashchange', () => { const i = STAGES.findIndex((s) => '#' + s.id === location.hash); if (i >= 0 && i !== S.stage) goStage(i); });
 const startIdx = STAGES.findIndex((s) => '#' + s.id === location.hash);
 goStage(startIdx >= 0 ? startIdx : 0, true);
