@@ -23,21 +23,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Publish only the site: the landing page and the entry folders
-      # (named year+10000-slug), not CLAUDE.md, .claude/ or README.md.
-      - name: Assemble site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Vite builds the landing page and every entry folder that has an
+      # index.html into dist/, one self-contained HTML file each.
+      - name: Build site
         run: |
-          mkdir _site
-          cp index.html _site/
-          for d in [0-9][0-9][0-9][0-9][0-9]-*/; do
-            [ -f "$d/index.html" ] && cp -r "$d" _site/
-          done
-          touch _site/.nojekyll
-          ls -R _site
+          npm ci
+          npm run build
+          touch dist/.nojekyll
+          ls -R dist
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4

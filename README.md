@@ -26,22 +26,22 @@ The landing page ([`index.html`](index.html)) shows them as a timeline grouped b
 
 - **Drag** to orbit, **scroll** to zoom.
 - **← / →** (or the arrows and dots at the bottom) step through the process. Each step has its own URL hash, so you can link to it.
-- **C** toggles the cutaway, **L** the part labels, **Space** pauses the animation.
-- The bloomery also has Day / Dusk / Night lighting.
+- **C** toggles the cross-section, **L** the part labels, **Space** pauses the animation.
+- **M** toggles the sound. Both pages have Day / Dusk / Night lighting.
 
 A recent desktop browser with WebGL 2 works best. On phones the text panel becomes a bottom sheet.
 
 ## Running locally
 
-There is no build step. Each page is a single self-contained HTML file that loads three.js and its fonts from CDNs, so you need an internet connection.
-
-Serve the folder with any static server, for example:
+The pages are built with [Vite](https://vite.dev/). You need Node.js.
 
 ```sh
-npx http-server . -p 8765 -c-1
+npm install
+npm run dev      # http://127.0.0.1:8765/
+npm run build    # writes dist/
 ```
 
-Then open http://127.0.0.1:8765/. Double-clicking `index.html` also works, but over `file://` the landing page can't read each entry's title, so it shows the fallback titles.
+`npm run build` turns the landing page and each entry into **one self-contained HTML file** in `dist/`. three.js and the fonts still load from CDNs, so the built pages need an internet connection. They also open by double-click, but over `file://` the landing page can't read each entry's title, so it shows the fallback titles.
 
 ## Project layout
 
@@ -52,17 +52,19 @@ Each entry is a folder named **year + 10000** followed by a slug, so folders sor
 
 ```
 index.html                      landing page / timeline (edit its TOPICS array to add an entry)
-08800-bloomery/index.html       one self-contained page per entry
-09500-blast-furnace-china/index.html
-...
-.github/workflows/pages.yml     deploys the site to GitHub Pages
+08800-bloomery/index.html       an entry: page shell (title, header, loading screen)
+08800-bloomery/main.js          its scene, step-by-step content and sound
+shared/                         code every entry reuses: renderer, cross-section, labels,
+                                step UI, time of day, camera flights, audio engine, main loop, CSS
+scripts/build.mjs               builds each page to a single HTML file in dist/
+.github/workflows/pages.yml     builds and deploys the site to GitHub Pages
 ```
 
-To add an entry: create the folder, add one line to `TOPICS` in `index.html`, and build the page by copying the structure of `08800-bloomery/index.html` (three.js 0.187.0 via importmap, the same panel/tools/navigation UI, and an inline `<script type="module">`).
+To add an entry: create the folder, add one line to `TOPICS` in `index.html`, and copy an existing entry's `index.html` and `main.js` as a starting point, replacing the scene, content and sound and reusing `shared/`.
 
 ## Deploying to GitHub Pages
 
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the site on every push to `main`. It uploads only the landing page and the entry folders, not the repo's tooling files.
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the site on every push to `main`. It runs `npm run build` and uploads only `dist/`.
 
 One-time setup: in the GitHub repo go to **Settings → Pages** and set **Source** to **GitHub Actions**. All links in the site are relative, so it works under the `/ironmaking-encyclopedia/` subpath.
 
