@@ -50,6 +50,8 @@ Each entry is a folder named **year + 10000** followed by a slug, so folders sor
 - AD years add 10000: 1709 → `11709-blast-furnace-coke`
 - BC years are subtracted from 10000: 300 BCE → `09700-crucible-steel-india`
 
+The number is only for sorting and isn't part of the URL: `08800-bloomery` is served at `/bloomery/`.
+
 ```
 index.html                      landing page / timeline (edit its TOPICS array to add an entry)
 08800-bloomery/index.html       an entry: page shell (title, header, loading screen)
@@ -57,6 +59,7 @@ index.html                      landing page / timeline (edit its TOPICS array t
 shared/                         code every entry reuses: renderer, cross-section, labels,
                                 step UI, time of day, camera flights, audio engine, main loop, CSS
 scripts/build.mjs               builds each page to a single HTML file in dist/
+scripts/entries.mjs             maps URL slugs to entry folders, and lists old URLs to redirect
 .github/workflows/pages.yml     builds and deploys the site to GitHub Pages
 ```
 

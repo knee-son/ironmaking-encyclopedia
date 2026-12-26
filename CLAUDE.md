@@ -22,8 +22,10 @@ Other schemes failed: a leading `-` or `BC`/`AD` prefix sorts BC years backwards
 | `11150-blast-furnace-europe` | ~1150 CE (modelled on Lapphyttan, Sweden, ~1150–1350) | built (Day/Dusk/Night, opens on Dusk) |
 | `09700-crucible-steel-india`, `11709-blast-furnace-coke` … `11952-basic-oxygen-furnace` | | empty placeholders |
 
+The number is only for the repo. **URLs use the slug alone** (`08800-bloomery` → `/bloomery/`), so slugs must be unique. `scripts/entries.mjs` maps slug → folder for both the dev server (the `short-urls` plugin in `vite.config.js`) and the build. Its `OLD_URLS` lists the three pages published under numbered URLs, which the build turns into redirects; don't add new entries to it.
+
 ### Landing page (`/index.html`)
-A timeline of every topic, grouped by era, with a plain inline (non-module) script. The `TOPICS` array at the top of that script is the only list to edit: add one line per new folder (`dir`, fallback `title`/`blurb`, optional `date` label). Each entry's status is detected at runtime by fetching `<dir>/index.html`. A 404 shows "In preparation", which is why `vite.config.js` sets `appType: 'mpa'`: an SPA fallback would answer every folder with 200. A page that exists is linked, and its own `<h1>` and `header.title p` subtitle replace the fallbacks, so those two must stay static in each page's HTML. Over `file://`, `fetch` is blocked, so it checks with a hidden `<link rel=stylesheet media="not all">` instead, which can't read titles. The 404s in the console are these checks and are expected.
+A timeline of every topic, grouped by era, with a plain inline (non-module) script. The `TOPICS` array at the top of that script is the only list to edit: add one line per new folder (`dir`, fallback `title`/`blurb`, optional `date` label). Each entry's status is detected at runtime by fetching `<slug>/index.html`. A 404 shows "In preparation", which is why `vite.config.js` sets `appType: 'mpa'`: an SPA fallback would answer every folder with 200. A page that exists is linked, and its own `<h1>` and `header.title p` subtitle replace the fallbacks, so those two must stay static in each page's HTML. Its links and checks use the slug, so the source `index.html` finds no entries over `file://`; the built one does. There, `fetch` is blocked, so it checks with a hidden `<link rel=stylesheet media="not all">` instead, which can't read titles. The 404s in the console are these checks and are expected.
 
 When adding a topic, keep to this scope (iron and steel), use the naming rule, and don't invent pages for empty folders unless asked.
 
@@ -31,8 +33,8 @@ When adding a topic, keep to this scope (iron and steel), use the naming rule, a
 
 ```sh
 npm install          # once
-npm run dev          # Vite dev server, http://127.0.0.1:8765/<folder>/
-npm run build        # dist/: landing page + every NNNNN-*/ folder that has an index.html
+npm run dev          # Vite dev server, http://127.0.0.1:8765/<slug>/
+npm run build        # dist/: landing page + dist/<slug>/ for every NNNNN-slug/ with an index.html
 ```
 
 - `scripts/build.mjs` runs Vite **once per page**, because `vite-plugin-singlefile` inlines everything and can't share chunks across multiple inputs. A new entry folder with an `index.html` is picked up automatically.

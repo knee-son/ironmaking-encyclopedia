@@ -99,12 +99,13 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);fon
    TOPICS: one line per folder. This is the only list to edit.
 
    - `dir` must match the folder name: (year + 10000)-slug, see CLAUDE.md.
-     The year and the BCE/CE label are computed from it.
+     The year and the BCE/CE label are computed from it. The number is not
+     part of the URL: 08800-bloomery is served at bloomery/.
    - `title` and `blurb` are fallbacks. Once a folder has an index.html,
      the page's own <h1> and subtitle (<header class="title"> p) replace them.
    - `date` (optional) overrides the computed label, e.g. "c. 1200 BCE".
    - Whether an entry is finished is NOT stored here: it is detected by
-     requesting <dir>/index.html. An empty folder shows as "In preparation".
+     requesting <slug>/index.html. An empty folder shows as "In preparation".
    ───────────────────────────────────────────────────────────────────────── */
 const TOPICS = [
   { dir: "08800-bloomery",               date: "c. 1200 BCE", title: "Bloomery",
@@ -157,7 +158,7 @@ const entries = TOPICS.map((t) => {
   const p = parseDir(t.dir);
   if (!p) { console.warn("Bad folder name (expected year+10000-slug):", t.dir); return null; }
   return {
-    ...t, year: p.year,
+    ...t, year: p.year, slug: p.slug,
     title: t.title || titleFromSlug(p.slug),
     dateLabel: t.date || yearLabel(p.year),
     blurb: t.blurb || "",
@@ -183,7 +184,7 @@ function render() {
     }
     const linked = e.state === "built" || e.state === "unknown";
     const card = linked
-      ? `<a class="card" href="${encodeURI(e.dir)}/">${cardInner(e)}</a>`
+      ? `<a class="card" href="${encodeURI(e.slug)}/">${cardInner(e)}</a>`
       : `<div class="card" aria-disabled="true">${cardInner(e)}</div>`;
     out.push(`<li class="entry ${e.state}"><div class="date">${esc(e.dateLabel)}</div><div class="node"></div>${card}</li>`);
   }
@@ -201,7 +202,7 @@ function render() {
 /* ── detect which folders have a page, and read its own title ───────── */
 async function probe(e) {
   try {
-    const r = await fetch(`${encodeURI(e.dir)}/index.html`, { cache: "no-store" });
+    const r = await fetch(`${encodeURI(e.slug)}/index.html`, { cache: "no-store" });
     if (!r.ok) { e.state = "planned"; return; }
     const html = await r.text();
     const doc = new DOMParser().parseFromString(html, "text/html");
@@ -229,7 +230,7 @@ function probeFile(e) {
     l.onload = () => finish("built");
     l.onerror = () => finish("planned");
     setTimeout(() => finish("unknown"), 4000);   // browser that never answers
-    l.href = `${encodeURI(e.dir)}/index.html`;
+    l.href = `${encodeURI(e.slug)}/index.html`;
     document.head.appendChild(l);
   });
 }
