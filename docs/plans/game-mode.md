@@ -122,7 +122,7 @@ This covers Play and the crafting bench. ◇ Preview and the menu keep working i
 
 ## The bloomery level (first)
 
-A clearing about 12 m across. Today the stations stand within about 3.5 m of the furnace, so they need spreading out, with clear paths between them.
+A clearing about 12 m across. The preview was rebuilt for this on 2026-12-26: the stations are spread out with at least 1 m between them, and the ground height and the station positions are on `window.bloomery` (`groundH`, `SITES`).
 
 | Task | Player does | If neglected |
 |---|---|---|
@@ -171,7 +171,7 @@ Candidates only. Items marked ✓ are named on a finished page of this site. **C
 
 ## Speed
 
-Measured on the owner's laptop (RTX 5050) on 2026-12-26: bloomery page, eye-level view, 758 × 935 window.
+Measured on the owner's laptop (RTX 5050) on 2026-12-26: bloomery page before its rebuild, eye-level view, 758 × 935 window. The rebuilt page takes about the same time per frame.
 
 | | Per frame |
 |---|---|

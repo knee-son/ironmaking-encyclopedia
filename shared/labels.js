@@ -25,12 +25,13 @@ import { $, V3, sstep } from './core.js';
  * @param {() => boolean} o.isOn                    whether labels are switched on
  * @param {THREE.Object3D[]} [o.occluders]          solids that dim labels behind them (coarse stand-ins are cheapest)
  * @param {number} [o.far]                          hide labels farther than this from the camera
+ * @param {number} [o.insideFar]                    hide the cross-section's own labels (zones and `cut` parts) farther than this
  * @param {number} [o.cutMargin]                    labels this close in front of the plane still count as behind it
  * @param {number} [o.clipMargin]                   how far around a clipped solid a label counts as on it
  * @param {number} [o.hidMargin]                    an occluder this close to the label doesn't dim it
  * @param {number} [o.perFrame]                     occlusion rays per frame (labels are tested in turn)
  */
-export function createLabels({ scene, camera, cutPlane, parts, onPick, isOn, occluders = [], far = Infinity, cutMargin = 0.05, clipMargin = 0.2, hidMargin = 0.3, perFrame = 4 }) {
+export function createLabels({ scene, camera, cutPlane, parts, onPick, isOn, occluders = [], far = Infinity, insideFar = Infinity, cutMargin = 0.05, clipMargin = 0.2, hidMargin = 0.3, perFrame = 4 }) {
   const labelObjs = [], zoneObjs = [];
   Object.entries(parts).forEach(([key, part]) => {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'lbl';
@@ -89,7 +90,7 @@ export function createLabels({ scene, camera, cutPlane, parts, onPick, isOn, occ
     if (uiN++ % 15 === 0) { uiRects.length = 0; for (const sel of UI_SEL) { const e = $(sel); const r = e && e.getBoundingClientRect(); if (r && r.width > 0 && r.height > 0) uiRects.push(r); } }
     for (const L of labelObjs) {
       // with the cross-section on, outside labels stay, unless they mark a solid on the half that was sliced away
-      const show = on && (L.part.cut ? cutOn : (!cutOn || L.pos.z <= cutPlane.constant + cutMargin || !(L.clipped ??= onClipped(L.pos, clipMargin)) || !!L.part.keepCut));
+      const show = on && (L.part.cut ? cutOn && camera.position.distanceTo(L.pos) < insideFar : (!cutOn || L.pos.z <= cutPlane.constant + cutMargin || !(L.clipped ??= onClipped(L.pos, clipMargin)) || !!L.part.keepCut));
       L.obj.visible = show;
       if (show) { L.el.classList.toggle('far', camera.position.distanceTo(L.pos) > far); L.el.classList.toggle('off', underUI(L)); }
     }
@@ -103,7 +104,8 @@ export function createLabels({ scene, camera, cutPlane, parts, onPick, isOn, occ
       L.el.classList.toggle('hid', hit.length > 0 && hit[0].distance < d - hidMargin);
     }
     for (const Z of zoneObjs) {
-      const o = sstep(0.6, 1, cutAmt) * (on ? 1 : 0);
+      const near = insideFar === Infinity ? 1 : 1 - sstep(insideFar * 0.85, insideFar, camera.position.distanceTo(Z.obj.position));
+      const o = sstep(0.6, 1, cutAmt) * (on ? near : 0);
       Z.obj.visible = o > 0.02; Z.el.style.opacity = o; Z.line.material.opacity = 0.75 * o; Z.dot.material.opacity = o;
     }
   }
