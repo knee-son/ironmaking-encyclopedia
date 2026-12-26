@@ -1,10 +1,11 @@
 /* =====================================================================
    Labels in the scene: clickable part labels and cross-section zone labels
    ---------------------------------------------------------------------
-   A part is { name, at: [x, y, z], cam, text: [...], flip?, cut?, keepCut? }:
+   A part is { name, at: [x, y, z], cam, text: [...], flip?, cut?, keepCut?, near? }:
      cut      shown only with the cross-section on (it marks something inside)
      keepCut  stays when the cross-section is on, even though its point lies
               within a solid on the sliced-away half
+     near     shown only from within this many metres, to keep wide views clear
    With the cross-section on, outside labels stay; only labels on a clipped
    solid on the sliced-away half hide. Labels behind an occluder dim
    (.hid), labels under the page's UI or farther than `far` hide.
@@ -92,7 +93,7 @@ export function createLabels({ scene, camera, cutPlane, parts, onPick, isOn, occ
       // with the cross-section on, outside labels stay, unless they mark a solid on the half that was sliced away
       const show = on && (L.part.cut ? cutOn && camera.position.distanceTo(L.pos) < insideFar : (!cutOn || L.pos.z <= cutPlane.constant + cutMargin || !(L.clipped ??= onClipped(L.pos, clipMargin)) || !!L.part.keepCut));
       L.obj.visible = show;
-      if (show) { L.el.classList.toggle('far', camera.position.distanceTo(L.pos) > far); L.el.classList.toggle('off', underUI(L)); }
+      if (show) { L.el.classList.toggle('far', camera.position.distanceTo(L.pos) > (L.part.near ?? far)); L.el.classList.toggle('off', underUI(L)); }
     }
     // test a few labels each frame for whether something solid hides them
     for (let n = 0; n < Math.min(perFrame, labelObjs.length); n++) {

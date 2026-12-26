@@ -18,7 +18,7 @@ import { createFlights, createViewOffset } from '../shared/camera.js';
 import { createAudio } from '../shared/audio.js';
 import { startLoop } from '../shared/loop.js';
 import { Batch, logGeo, ringLathe, latheSolid, createGeo } from '../shared/geometry.js';
-import { TRIPLANAR, bumpN } from '../shared/surfaces.js';
+import { TRIPLANAR, bumpN, PACKED } from '../shared/surfaces.js';
 import { Particles, createFlames, sparkColor } from '../shared/particles.js';
 import { ribbon, lavaMat } from '../shared/flow.js';
 import { makeGround, makeGrass, spruceGeo, birchGeo, treeMat, plant, makeRidge } from '../shared/landscape.js';
@@ -601,12 +601,7 @@ const charColor = (c) => c.setRGB(0.012, 0.012, 0.011).lerp(C('#2a2824'), rand()
 const oreGeo = lump(0, 0.35, 5), oreMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05, flatShading: true });
 const oreColor = (c) => c.set('#6e2e1b').lerp(C(rand() < 0.5 ? '#8d4a2a' : '#3c2018'), rand());        // roasted: red
 const rawColor = (c) => c.set('#6a4a26').lerp(C(rand() < 0.5 ? '#74522b' : '#3a2b1e'), rand());        // bog ore as dug: rusty brown
-// the body of a heap, drawn as packed pieces `cell` metres across, so no bare mound shows between the loose ones
-const packedMat = (color, cell) => patchMat(new THREE.MeshStandardMaterial({ color: C(color), roughness: 0.9 }), {
-  clip: false, key: 'packed' + cell, fPars: 'vec3 gPk;',
-  color: `{ vec2 cid; vec3 v = bVor(vWPos.xz / ${f4(cell)}, cid); gPk = vec3(bHash2(cid), bHash2(cid + 7.3).x); diffuseColor.rgb *= (0.45 + 1.1 * gPk.z) * mix(0.25, 1.0, smoothstep(0.02, 0.22, v.y)); }`,
-  normal: 'normal = normalize(normal + (viewMatrix * vec4(gPk - 0.5, 0.0)).xyz * 1.1);',
-});
+const packedMat = (color, cell) => patchMat(new THREE.MeshStandardMaterial({ color: C(color), roughness: 0.9 }), PACKED(cell));
 // a heap: a mound from a [radius, height] table, strewn with pieces
 function heap(s, table, color, { n, g, mat, size, sy = 0.8, colorFn, rim = 0, squash = 1 }) {
   const y = gyAt(s), rMax = table[table.length - 1][0], h = heapH(table), m = mound(table, 40, packedMat(color, (size[0] + size[1]) * 0.6));

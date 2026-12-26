@@ -7,6 +7,8 @@
    PIECE       for batches from logGeo, plankGeo and blockGeo: caps only
                the pieces the plane really cuts
    WOOD        PIECE, with end grain on the cut face
+   PACKED(cell) loose pieces packed together, `cell` metres across, for the body
+               of a heap: no bare mound shows between the pieces strewn on it
    capBias     pulls a cut face toward the viewer, so that where solids
                overlap in the section the right one wins (needs capDepth)
    ===================================================================== */
@@ -18,6 +20,11 @@ uniform sampler2D uDetail; varying vec3 vWN;
 float triD(vec3 p, vec3 n, float s){ vec3 w = pow(abs(n), vec3(4.0)); w /= dot(w, vec3(1.0)); return texture2D(uDetail, p.zy * s).r * w.x + texture2D(uDetail, p.xz * s).r * w.y + texture2D(uDetail, p.xy * s).r * w.z; }
 vec3 perturbN(vec3 sp, vec3 sn, vec2 dHdxy, float fd){ vec3 sx = normalize(dFdx(sp)); vec3 sy = normalize(dFdy(sp)); vec3 R1 = cross(sy, sn); vec3 R2 = cross(sn, sx); float det = dot(sx, R1) * fd; vec3 grad = sign(det) * (dHdxy.x * R1 + dHdxy.y * R2); return normalize(abs(det) * sn - grad); }
 `,
+});
+export const PACKED = (cell) => ({
+  clip: false, key: 'packed' + cell.toFixed(4), fPars: 'vec3 gPk;',
+  color: `{ vec2 cid; vec3 v = bVor(vWPos.xz / ${cell.toFixed(4)}, cid); gPk = vec3(bHash2(cid), bHash2(cid + 7.3).x); diffuseColor.rgb *= (0.45 + 1.1 * gPk.z) * mix(0.25, 1.0, smoothstep(0.02, 0.22, v.y)); }`,
+  normal: 'normal = normalize(normal + (viewMatrix * vec4(gPk - 0.5, 0.0)).xyz * 1.1);',
 });
 export const bumpN = (s = 1.2, k = 2) => `if (gl_FrontFacing) { float hh = triD(vWPos, vWN, ${s.toFixed(3)}); normal = perturbN(-vViewPosition, normal, vec2(dFdx(hh), dFdy(hh)) * ${k.toFixed(3)}, faceDirection); }`;
 export const capBias = (k) => `if (capHit) capP = mix(capP, cameraPosition, ${k.toFixed(5)});`;

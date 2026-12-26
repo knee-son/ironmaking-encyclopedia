@@ -40,13 +40,13 @@ export function lavaMat(patchMat, U, key, { hot = true, planes = null, gain = ho
 }
 
 /* speed: metres a second along a ribbon (still water: 0, for a plain mesh without aFlow);
-   length: the ribbon's length in metres; foam: 0..1, or GLSL giving it from vFlow and vWPos */
-export function waterMat(patchMat, skyU, key, { color = '#2f3a35', speed = 0, length = 1, foam = '0.0', ripple = 0.1 } = {}) {
+   length: the ribbon's length in metres; across: ripples across it (more for a wide stream); foam: 0..1, or GLSL giving it from vFlow and vWPos */
+export function waterMat(patchMat, skyU, key, { color = '#2f3a35', speed = 0, length = 1, across = 1.6, foam = '0.0', ripple = 0.1 } = {}) {
   const fl = speed > 0, k = (x) => Number(x).toFixed(4);
   const { uTop, uMid, uHor, uGround, uSunDir, uSunCol, uSunSize } = skyU;
   return patchMat(new THREE.MeshStandardMaterial({ color: C(color), roughness: 0.3, side: THREE.DoubleSide }), {
     clip: false, key, uniforms: { uTop, uMid, uHor, uGround, uSunDir, uSunCol, uSunSize }, ...(fl ? FLOW_V : {}),
-    fPars: `uniform vec3 uTop, uMid, uHor, uGround, uSunCol, uSunDir; uniform float uSunSize; vec3 gNw; ${fl ? 'varying vec2 vFlow;' : ''}\n${SKY_GLSL}\nvec2 wuv(){ return ${fl ? `vec2(vFlow.x * ${k(length)} * 1.1 - uTime * ${k(speed)}, vFlow.y * 1.6)` : 'vWPos.xz * 1.3 + vec2(uTime * 0.05, uTime * 0.03)'}; }`,
+    fPars: `uniform vec3 uTop, uMid, uHor, uGround, uSunCol, uSunDir; uniform float uSunSize; vec3 gNw; ${fl ? 'varying vec2 vFlow;' : ''}\n${SKY_GLSL}\nvec2 wuv(){ return ${fl ? `vec2(vFlow.x * ${k(length)} * 1.1 - uTime * ${k(speed)}, vFlow.y * ${k(across)})` : 'vWPos.xz * 1.3 + vec2(uTime * 0.05, uTime * 0.03)'}; }`,
     color: /* glsl */`{
       float fm = clamp(${foam}, 0.0, 1.0) * smoothstep(0.35, 0.7, bFbm(vec3(wuv() * vec2(2.2, 5.0), uTime * 0.6)));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.74, 0.72), fm);

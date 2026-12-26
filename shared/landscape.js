@@ -1,15 +1,16 @@
 /* =====================================================================
-   Open country for the outdoor pages: ground mesh, grass, conifers, ridges
+   Open country for the outdoor pages: ground mesh, grass, trees, ridges
    ===================================================================== */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V3, C, TAU, clamp, mulberry32 } from './core.js';
 
-// a disc of ground, fine in the middle and coarse far out; height(x, z) and color(x, z, out) come from the page
-export function makeGround({ radius = 320, rings = 380, segs = 360, power = 2.2, height, color, map, uvScale = 2.2, bump = 1.5 }) {
+// a disc of ground, fine in the middle and coarse far out; height(x, z) and color(x, z, out) come from the page.
+// ringAt(t) gives the radius of the ring at t = 0..1, for a wide site that needs its detail farther out
+export function makeGround({ radius = 320, rings = 380, segs = 360, power = 2.2, ringAt = (t) => radius * Math.pow(t, power), height, color, map, uvScale = 2.2, bump = 1.5 }) {
   const n = 1 + rings * segs, pos = new Float32Array(n * 3), cols = new Float32Array(n * 3), uvs = new Float32Array(n * 2), idx = [], c = new THREE.Color();
   for (let k = 0; k < n; k++) {
-    const i = k === 0 ? 0 : 1 + Math.floor((k - 1) / segs), a = ((k - 1) % segs) / segs * TAU, r = i === 0 ? 0 : radius * Math.pow(i / rings, power), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const i = k === 0 ? 0 : 1 + Math.floor((k - 1) / segs), a = ((k - 1) % segs) / segs * TAU, r = i === 0 ? 0 : ringAt(i / rings), x = Math.cos(a) * r, z = Math.sin(a) * r;
     pos.set([x, height(x, z), z], k * 3); color(x, z, c); cols.set([c.r, c.g, c.b], k * 3); uvs.set([x / uvScale, z / uvScale], k * 2);
   }
   for (let j = 0; j < segs; j++) idx.push(0, 1 + (j + 1) % segs, 1 + j);
@@ -79,6 +80,37 @@ export function birchGeo(seed, geo) {
   for (let k = 0; k < 18; k++) {
     const t = k / 17, a = k * 2.4 + r(), d = (0.3 + r() * 0.75) * (1.15 - 0.75 * t), b = new THREE.IcosahedronGeometry(0.34 + r() * 0.3, 1); b.scale(1.15, 0.95, 1.15); b.translate(Math.cos(a) * d, 2.5 + t * 4.1, Math.sin(a) * d);
     parts.push(geo.paint(geo.jitter(b, 0.2, 3.1 + seed), C('#3c5224'), C('#76863c'), 1.4));
+  }
+  return mergeGeometries(parts.map(noUV));
+}
+// broadleaf trees: a trunk and a crown of leafy blobs
+const crown = (geo, r, k, dark, light, freq) => { geo.paint(geo.jitter(r, k[0], k[1]), C(dark), C(light), freq); return r; };
+// a tall, narrow poplar, about 10 m
+export function poplarGeo(seed, geo) {
+  const r = mulberry32(seed), trunk = new THREE.CylinderGeometry(0.1, 0.2, 4, 7); trunk.translate(0, 2, 0); const parts = [geo.paint(trunk, C('#5b5249'), C('#3a332c'))];
+  for (let k = 0; k < 7; k++) {
+    const b = new THREE.IcosahedronGeometry((0.95 - Math.abs(k - 2.5) * 0.14) * (0.85 + r() * 0.3), 1); b.scale(1, 1.9, 1); b.translate((r() - 0.5) * 0.3, 2.4 + k * 1.05, (r() - 0.5) * 0.3);
+    parts.push(crown(geo, b, [0.16, 1.6 + seed], '#2c3d1f', '#5a6a2e', 1));
+  }
+  return mergeGeometries(parts.map(noUV));
+}
+// a round-headed elm, about 5.5 m
+export function elmGeo(seed, geo) {
+  const r = mulberry32(seed), trunk = new THREE.CylinderGeometry(0.12, 0.24, 3, 7); trunk.translate(0, 1.5, 0); const parts = [geo.paint(trunk, C('#4a3b2c'), C('#2e241b'))];
+  for (let k = 0; k < 7; k++) {
+    const a = r() * TAU, d = k === 0 ? 0 : 0.7 + r() * 0.6, b = new THREE.IcosahedronGeometry(1 + r() * 0.7, 1); b.translate(Math.cos(a) * d, 3.4 + r() * 1.1 + (k === 0 ? 0.5 : 0), Math.sin(a) * d);
+    parts.push(crown(geo, b, [0.28, 1.2 + seed], '#2b3a1d', '#5e652d', 0.8));
+  }
+  return mergeGeometries(parts.map(noUV));
+}
+// a weeping willow, about 4 m, for the edge of water
+export function willowGeo(seed, geo) {
+  const r = mulberry32(seed), trunk = new THREE.CylinderGeometry(0.16, 0.3, 2.4, 7); trunk.translate(0, 1.2, 0); trunk.rotateZ(0.12);
+  const dome = new THREE.IcosahedronGeometry(1.6, 1); dome.scale(1.15, 0.7, 1.15); dome.translate(0.25, 3.1, 0);
+  const parts = [geo.paint(trunk, C('#4b4236'), C('#2f2920')), crown(geo, dome, [0.25, 1.4 + seed], '#475a26', '#7d8a3c', 0.9)];
+  for (let k = 0; k < 14; k++) {
+    const a = k / 14 * TAU + r() * 0.3, d = 1.2 + r() * 0.5, h = 1.6 + r(), b = new THREE.ConeGeometry(0.35 + r() * 0.2, h, 6, 2); b.rotateX(Math.PI); b.translate(0.25 + Math.cos(a) * d, 3.2 - h / 2, Math.sin(a) * d);
+    parts.push(crown(geo, b, [0.08, 2.2], '#56682b', '#8a9642', 1.2));
   }
   return mergeGeometries(parts.map(noUV));
 }

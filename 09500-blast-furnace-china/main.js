@@ -3,21 +3,29 @@
    The page-specific scene, content and sound; the shared machinery
    (renderer, cross-section, labels, UI, time of day, camera, audio engine,
    loop) lives in ../shared/.
+
+   The yard is laid out at real size for walking: every station can be
+   reached with at least 1 m to pass, over the ramp and the stile across
+   the wheel's axle too. floorH(x, z) is the height to stand on.
    ===================================================================== */
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { $, setLoad, makeRandom, mulberry32, clamp, lerp, degToRad, radToDeg, sstep, V3, C, TAU, easeIO, reduceMotion, f4, piecewise, glslPW, heatRampJS } from '../shared/core.js';
-import { GLSL_COMMON } from '../shared/glsl.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { setLoad, makeRandom, clamp, lerp, sstep, V3, C, TAU, easeIO, f4, piecewise, glslPW } from '../shared/core.js';
 import { createStage } from '../shared/stage.js';
 import { createCutaway } from '../shared/cutaway.js';
-import { tileFbm, canvasTex, putField, wrapDraw, polyline, makeClayDetail, makeGroundDetail, makePuffTex, makeLeatherTex, woodTex, makeWickerTex, makeRoofTileTex } from '../shared/textures.js';
-import { createSky, createDaylight, makeFillFollower, SKY_GLSL } from '../shared/sky.js';
+import { tileFbm, canvasTex, putField, makeClayDetail, makeGroundDetail, makePuffTex, makeLeatherTex, woodTex, makeWickerTex, makeRoofTileTex } from '../shared/textures.js';
+import { createSky, createDaylight, makeFillFollower } from '../shared/sky.js';
 import { createLabels } from '../shared/labels.js';
 import { mountChrome, createStoryUI } from '../shared/ui.js';
 import { createTOD, applyOutdoor } from '../shared/tod.js';
 import { createFlights, createViewOffset } from '../shared/camera.js';
 import { createAudio } from '../shared/audio.js';
 import { startLoop } from '../shared/loop.js';
+import { Batch, logGeo, plankGeo, ringLathe, latheSolid, hollowTube, createGeo } from '../shared/geometry.js';
+import { TRIPLANAR, bumpN, PACKED } from '../shared/surfaces.js';
+import { Particles, createFlames, sparkColor } from '../shared/particles.js';
+import { ribbon, lavaMat, waterMat } from '../shared/flow.js';
+import { makeGround, makeGrass, poplarGeo, elmGeo, willowGeo, treeMat, plant, makeRidge } from '../shared/landscape.js';
 
 mountChrome({
   tod: ['day', 'dusk', 'night'],
@@ -29,7 +37,9 @@ setLoad('Building the ironworks…');
 /* =====================================================================
    Helpers
    ===================================================================== */
-const { rand, rr, simplex, n2, n3, fbm2, fbm3 } = makeRandom(2026);
+const { rand, rr, n2, n3, fbm2, fbm3 } = makeRandom(2026);
+const geo = createGeo({ rand, rr, n3, fbm3 });
+const { jitter, lump, mound, heapH, scatterOn, charcoalGeo } = geo;
 
 /* =====================================================================
    The furnace in numbers
@@ -68,13 +78,22 @@ const SLAGH = { a: V3(-0.75, 0.45, 1.4), b: V3(-0.75, 0.45, 3.35), r: 0.075 };
 
 const segGLSL = (p, a, b, r) => `segD(${p}, vec3(${f4(a.x)}, ${f4(a.y)}, ${f4(a.z)}), vec3(${f4(b.x)}, ${f4(b.y)}, ${f4(b.z)})) < ${f4(r)}`;
 const extend = (a, b, ea, eb) => { const d = b.clone().sub(a).normalize(); return [a.clone().addScaledVector(d, -ea), b.clone().addScaledVector(d, eb)]; };
-const GLSL_FURN = glslPW('inRxG', tab(INNER_T, 0)) + glslPW('inRzG', tab(INNER_T, 1)) + glslPW('tempAtG', T_TABLE) + /* glsl */`
+const GLSL_FURN = glslPW('inRxG', tab(INNER_T, 0)) + glslPW('inRzG', tab(INNER_T, 1)) + glslPW('tempAtG', T_TABLE)
+  + glslPW('hearthG', [[0, -0.08], [0.61, -0.07], [0.915, -0.03], [1, 0.12]])   // height of the bowl-shaped floor, centre to edge
+  + [0, 1].map((k) => glslPW(['outRxG', 'outRzG'][k], tab([...OUTER_T, [1.78, 2.3, 5.95], [1.55, 2.05, 5.98]], k))
+    + glslPW(['platRxG', 'platRzG'][k], tab([[4.0, 4.66, 0], [3.97, 4.63, 0.26], [3.85, 4.52, 0.43], [3.62, 4.28, 0.488], [3.3, 3.9, 0.5]], k))).join('') + /* glsl */`
 float heatAtG(float y){ return clamp((tempAtG(y) - 450.0) / 1000.0, 0.0, 1.0); }
 float ellR(vec2 d, float a, float b){ float l = length(d); if (l < 1e-4) return a; vec2 n = d / l; return inversesqrt(n.x * n.x / (a * a) + n.y * n.y / (b * b)); }
 float dInner(vec3 lp){
-  float d = length(lp.xz) - ellR(lp.xz, inRxG(lp.y), inRzG(lp.y));
-  return lp.y < -0.08 ? max(-0.08 - lp.y, d) : d;
+  float y = max(lp.y, 0.12), d = length(lp.xz) - ellR(lp.xz, inRxG(y), inRzG(y));
+  if (lp.y >= 0.12) return d;
+  float f = hearthG(min(length(lp.xz / vec2(1.28, 1.9)), 1.0)) - lp.y;
+  return d > 0.0 ? length(vec2(d, max(f, 0.0))) : f;
 }
+// which solid a point of the section belongs to, so that no two draw the same spot
+bool inWall(vec3 p){ return p.y > -0.52 && p.y < 5.99 && dInner(p) > -0.01 && length(p.xz) - ellR(p.xz, outRxG(p.y), outRzG(p.y)) < 0.03; }
+bool inPlatform(vec3 w){ return w.y < 0.51 && length(w.xz) - ellR(w.xz, 2.79, 3.35) > -0.02 && length(w.xz) - ellR(w.xz, platRxG(w.y), platRzG(w.y)) < 0.03; }
+bool inShaft(vec3 p, float y0, float y1){ return p.y > y0 && p.y < y1 && dInner(p) <= -0.01; }
 float segD(vec3 p, vec3 a, vec3 b){ vec3 ab = b - a; float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0); return length(p - (a + ab * t)); }
 bool inTuy(vec3 p){
   if (abs(p.y - 1.08) > 0.45) return false;
@@ -93,9 +112,9 @@ bool inTap(vec3 p){
    ===================================================================== */
 const stage = createStage({
   ariaLabel: '3D view of a Han dynasty blast furnace and ironworks. Drag to orbit, scroll to zoom.',
-  near: 0.1, far: 1600, camPos: [20, 11, 24], target: [0, 3, -1], minDistance: 1.5, maxDistance: 85,
+  near: 0.1, far: 1600, camPos: [22.8, 10, 28.4], target: [3.1, 3.3, -0.8], minDistance: 1.5, maxDistance: 85,
 });
-const { renderer, scene, camera, controls, labelRenderer, composer, bloomPass } = stage;
+const { renderer, scene, camera, controls, bloomPass } = stage;
 const flights = createFlights(camera, controls);
 const { flyTo } = flights;
 
@@ -142,27 +161,29 @@ fireLight.shadow.camera.near = 0.3; fireLight.shadow.camera.far = 60;
 scene.add(fireLight);
 const tapLight = new THREE.PointLight(0xffa04a, 0, 9, 2); tapLight.position.set(0, 1.0, 4.6); scene.add(tapLight);
 const moldLight = new THREE.PointLight(0xff9a40, 0, 9, 2); moldLight.position.set(0, 1.1, 7.6); scene.add(moldLight);
-const slagLight = new THREE.PointLight(0xff5a1a, 0, 6, 2); slagLight.position.set(-3.2, 0.9, 5.0); scene.add(slagLight);
+const slagLight = new THREE.PointLight(0xff5a1a, 0, 6, 2); slagLight.position.set(-3.4, 0.9, 5.6); scene.add(slagLight);
 const cupolaLight = new THREE.PointLight(0xff8a3a, 0, 10, 2); scene.add(cupolaLight);
 
 /* =====================================================================
    Terrain: a loess plain beside a stream
    ===================================================================== */
 const STREAM = { w: 1.7, d: 1.1, y: -0.45 };
-const streamX = (z) => 11.6 + 0.9 * Math.sin(z * 0.045 + 0.6) + 0.35 * Math.sin(z * 0.13);
+const streamX = (z) => 13.2 + 0.9 * Math.sin(z * 0.045 + 0.6) + 0.35 * Math.sin(z * 0.13);
 const SITES = {
-  ore: { x: 7.4, z: -7.4 }, lime: { x: 4.4, z: -11.4 }, shed: { x: -7.9, z: -7.6 }, slag: { x: -6.6, z: 8.2 },
-  slagPit: { x: -4.4, z: 5.8 }, foundry: { x: -10.6, z: 2.6 }, acc: { x: 8.6, z: 6.8 },
+  ore: { x: 7.55, z: -7.5 }, fine: { x: 6.2, z: -11.3 }, dust: { x: 8.6, z: -13.7 }, sieve: { x: 8.8, z: -10.9 }, lime: { x: 4.9, z: -15 },
+  shed: { x: -8.6, z: -8.4 }, slagPit: { x: -4.6, z: 6.6 }, slag: { x: -8.4, z: 11.6 }, foundry: { x: -11.6, z: 3 }, tools: { x: -11.2, z: -1.6 }, acc: { x: 7.4, z: 8.8 },
 };
+const ANVILS = [{ x: 5.65, z: -4 }, { x: 7.4, z: -4.15 }, { x: 9.15, z: -4.4 }];
 function segDist(px, pz, ax, az, bx, bz) {
   const vx = bx - ax, vz = bz - az; const t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1);
   return Math.hypot(px - ax - vx * t, pz - az - vz * t);
 }
+const lineDist = (L, x, z) => { let d = Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, segDist(x, z, ...L[i - 1], ...L[i])); return d; };
 function groundH(x, z) {
   const r = Math.hypot(x, z), ds = Math.abs(x - streamX(z));
   const bed = sstep(0.6, -0.4, Math.max(Math.abs(x) - 2.8, Math.abs(z - 7.9) - 3.3));   // the casting bed is levelled
   let h = 0.06 * fbm2(x * 0.25 + 11, z * 0.25 - 4, 3) * sstep(7, 14, r) * (1 - bed);
-  h += sstep(30, 100, r) * (3.5 + 5 * fbm2(x * 0.018 + 3, z * 0.018 - 7, 3)) * sstep(4, 18, ds) + sstep(110, 260, r) * 16;
+  h += sstep(34, 104, r) * (3.5 + 5 * fbm2(x * 0.018 + 3, z * 0.018 - 7, 3)) * sstep(4, 18, ds) + sstep(110, 260, r) * 16;
   h -= STREAM.d * sstep(STREAM.w + 1.3, STREAM.w - 0.2, ds);
   const da = Math.hypot(x - SITES.acc.x, (z - SITES.acc.z) * 1.25);
   if (da < 2.7) h -= 0.42 * sstep(2.7, 1.7, da);
@@ -174,210 +195,76 @@ function groundH(x, z) {
   return h;
 }
 const GC = {
-  soil: C('#8a7151'), soil2: C('#9d8665'), dark: C('#3a3128'), grass: C('#52622d'), grass2: C('#73803e'), dry: C('#a3985f'),
-  char: C('#1b1917'), ore: C('#6a2e1c'), lime: C('#b7b1a5'), sand: C('#ae9873'), slag: C('#2b2e2c'), path: C('#a38c69'), mud: C('#4a4232'),
+  soil: C('#8a7151'), soil2: C('#9d8665'), dark: C('#4a3e32'), grass: C('#52622d'), grass2: C('#73803e'), dry: C('#a3985f'), rust: C('#6d4530'),
+  char: C('#1b1917'), ore: C('#6a2e1c'), lime: C('#b7b1a5'), sand: C('#ae9873'), slag: C('#2b2e2c'), path: C('#b09a76'), mud: C('#4a4232'),
 };
 const _gc = new THREE.Color();
-function pathDist(x, z) { return Math.min(segDist(x, z, -2.5, -17, -20, -70), segDist(x, z, 3.5, 11, 20, 46)) + fbm2(x * 0.3, z * 0.3, 2) * 0.6; }
-function worksDist(x, z) { return (Math.hypot(x / 14.5, (z + 2.5) / 15.5) - 1) * 14; }
+// the roads in, and the ways worn across the yard between the stations
+const ROADS = [[[-3, -18], [-9, -34], [-20, -70]], [[1.5, 13], [4.5, 30], [5, 80]]];
+const TRACKS = [[[0.2, -17.4], [3.4, -13], [4.4, -8.6], [6.4, -5.5]], [[-0.2, -17.4], [-4.4, -13], [-5.2, -9.6], [-6.2, -5.4], [-9, -1.6], [-8, 3.2], [-3, 8.6]], [[-8, 3.2], [-10.4, 6.6]], [[2.6, 5.6], [7, 4], [9.2, 0.6], [9.2, -3.2], [8.4, -5.2]], [[1.8, 11.5], [2.4, 8], [2.6, 5.6]]];
+const pathDist = (x, z) => Math.min(...ROADS.map((L) => lineDist(L, x, z))) + fbm2(x * 0.3, z * 0.3, 2) * 0.6;
+const trackDist = (x, z) => Math.min(...TRACKS.map((L) => lineDist(L, x, z)));
+const worksDist = (x, z) => (Math.hypot(x / 17, (z + 1.8) / 18) - 1) * 17;
 function grassAmount(x, z) {
-  const ds = Math.abs(x - streamX(z));
-  return sstep(-1, 5, worksDist(x, z) + fbm2(x * 0.15, z * 0.15, 3) * 4) * (1 - sstep(1.4, 0.5, pathDist(x, z)) * 0.85) * sstep(1.7, 3.4, ds);
+  const w = worksDist(x, z), ds = Math.abs(x - streamX(z)), open = sstep(-1, 5, w + fbm2(x * 0.15, z * 0.15, 3) * 4);
+  // thin patches inside the yard, off the ways and clear of the hot ground round the furnace
+  const patch = 0.6 * sstep(0, 0.4, fbm2(x * 0.45 + 9, z * 0.45, 3)) * sstep(1.1, 2.1, trackDist(x, z)) * sstep(-8.5, -2.5, w);
+  return Math.max(open, patch) * (1 - sstep(1.4, 0.5, pathDist(x, z)) * 0.85) * sstep(1.7, 3.4, ds);
 }
 function groundColor(x, z, out) {
-  const nA = fbm2(x * 0.15, z * 0.15, 3), nB = fbm2(x * 0.8 + 5, z * 0.8 - 2, 2);
+  const nA = fbm2(x * 0.15, z * 0.15, 3), nB = fbm2(x * 0.8 + 5, z * 0.8 - 2, 3);
   out.copy(GC.soil).lerp(GC.soil2, clamp(0.5 + nB, 0, 1));
   _gc.copy(GC.grass).lerp(GC.grass2, clamp(0.5 + nA * 1.3, 0, 1)).lerp(GC.dry, clamp(nB * 1.6, 0, 0.45));
-  out.lerp(_gc, grassAmount(x, z));
-  out.lerp(GC.path, sstep(1.2, 0.4, pathDist(x, z)) * 0.5);
-  out.lerp(GC.dark, sstep(9.5, 4.2, Math.hypot(x, z * 0.85) + nB * 1.4) * 0.72);
-  const near = (s, rad, nn = 0.6) => sstep(rad, rad * 0.3, Math.hypot(x - s.x, z - s.z) + nB * nn);
+  out.lerp(_gc, grassAmount(x, z) * lerp(0.3, 0.9, sstep(-3, 2, worksDist(x, z))));
+  out.lerp(GC.dark, sstep(9.5, 3.8, Math.hypot(x, z * 0.85) + nB * 2) * 0.6);
+  out.lerp(GC.path, sstep(1.2, 0.4, pathDist(x, z)) * 0.5 + sstep(0.95, 0.2, trackDist(x, z) + nB * 0.7) * 0.32);
+  const near = (s, rad, nn = 0.9) => sstep(rad, rad * 0.35, Math.hypot(x - s.x, z - s.z) + nB * nn);
   out.lerp(GC.char, near(SITES.shed, 4.4) * 0.85);
-  out.lerp(GC.ore, near(SITES.ore, 3.4) * 0.65);
-  out.lerp(GC.lime, near(SITES.lime, 2.0) * 0.5);
-  out.lerp(GC.sand, sstep(0.7, -0.3, Math.max(Math.abs(x) - 2.6, Math.abs(z - 7.9) - 3.1) + nB * 0.3) * 0.9);
-  out.lerp(GC.slag, near(SITES.slag, 3.4) * 0.8);
-  out.lerp(GC.slag, near(SITES.slagPit, 1.7) * 0.6);
-  out.lerp(GC.dark, near(SITES.foundry, 3.6) * 0.6);
-  out.lerp(GC.ore, near(SITES.acc, 2.9) * 0.4);
+  out.lerp(GC.ore, Math.max(near(SITES.ore, 3.1) * 0.6, near(SITES.fine, 2.2) * 0.6, near(SITES.dust, 1.4) * 0.5, near(SITES.sieve, 1.1) * 0.4, ...ANVILS.map((a) => near(a, 1.2) * 0.5)));
+  out.lerp(GC.lime, near(SITES.lime, 2.1) * 0.5);
+  out.lerp(GC.sand, sstep(0.7, -0.3, Math.max(Math.abs(x) - 2.6, Math.abs(z - 7.9) - 3.1) + nB * 0.5) * 0.9);
+  out.lerp(GC.slag, Math.max(near(SITES.slag, 3.5) * 0.8, near(SITES.slagPit, 1.7) * 0.6));
+  out.lerp(GC.dark, near(SITES.foundry, 3.8) * 0.6);
+  out.lerp(GC.rust, near(SITES.acc, 2.9) * 0.5);
   out.lerp(GC.mud, sstep(3.3, 1.7, Math.abs(x - streamX(z))) * 0.8);
   return out;
 }
-function polarGrid(Rmax, rings, segs, power) {
-  const pos = [0, 0, 0], idx = [];
-  for (let i = 1; i <= rings; i++) { const r = Rmax * Math.pow(i / rings, power); for (let j = 0; j < segs; j++) { const a = j / segs * TAU; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); } }
-  for (let j = 0; j < segs; j++) idx.push(0, 1 + (j + 1) % segs, 1 + j);
-  for (let i = 1; i < rings; i++) {
-    const a0 = 1 + (i - 1) * segs, a1 = 1 + i * segs;
-    for (let j = 0; j < segs; j++) { const j1 = (j + 1) % segs; idx.push(a0 + j, a0 + j1, a1 + j, a0 + j1, a1 + j1, a1 + j); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
-}
-(() => {
-  const g = polarGrid(320, 380, 360, 2.2);
-  const p = g.attributes.position, n = p.count; const cols = new Float32Array(n * 3), uvs = new Float32Array(n * 2);
-  for (let i = 0; i < n; i++) {
-    const x = p.getX(i), z = p.getZ(i); p.setY(i, groundH(x, z));
-    groundColor(x, z, _gc); cols[i * 3] = _gc.r; cols[i * 3 + 1] = _gc.g; cols[i * 3 + 2] = _gc.b;
-    uvs[i * 2] = x / 2.2; uvs[i * 2 + 1] = z / 2.2;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: groundDetail, bumpMap: groundDetail, bumpScale: 1.5, roughness: 0.96 }));
-  m.receiveShadow = true; scene.add(m);
-})();
-
-/* grass tufts that sway in the wind */
-(() => {
-  const pos = [], col = [], idx = []; let v = 0; const r = mulberry32(5);
-  for (let b = 0; b < 7; b++) {
-    const a = r() * TAU, lean = 0.15 + r() * 0.4, h = 0.16 + r() * 0.28, w = 0.014 + r() * 0.012;
-    const ox = Math.cos(a) * 0.04 * r(), oz = Math.sin(a) * 0.04 * r(), dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
-    for (let s = 0; s <= 3; s++) {
-      const t = s / 3, ww = w * (1 - t * 0.9), bx = ox + dx * lean * h * t * t, bz = oz + dz * lean * h * t * t, by = h * t;
-      pos.push(bx - px * ww, by, bz - pz * ww, bx + px * ww, by, bz + pz * ww);
-      const sh = 0.35 + 0.65 * t; col.push(sh, sh, sh, sh, sh, sh);
-      if (s < 3) idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
-      v += 2;
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => i % 3 === 1 ? 1 : 0), 3));
-  g.setIndex(idx);
-  const mat = patchMat(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }), {
-    clip: false, key: 'grass', vPars: 'uniform float uTime;',
-    vBegin: /* glsl */`
-#ifdef USE_INSTANCING
-  vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-#else
-  vec3 ip = vec3(0.0);
-#endif
-  float wy = position.y * position.y * 5.0;
-  transformed.x += (sin(uTime * 1.6 + ip.x * 0.7 + ip.z * 0.4) * 0.035 + sin(uTime * 3.9 + ip.z * 2.0) * 0.01) * wy;
-  transformed.z += cos(uTime * 1.3 + ip.z * 0.6 + ip.x * 0.2) * 0.025 * wy;`,
-  });
-  const N = 12000, mesh = new THREE.InstancedMesh(g, mat, N); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = V3(), c = new THREE.Color();
-  let k = 0;
-  for (let tries = 0; tries < 90000 && k < N; tries++) {
-    const a = rand() * TAU, rad = 8 + Math.pow(rand(), 1.5) * 48, x = Math.cos(a) * rad, z = Math.sin(a) * rad;
-    const ga = grassAmount(x, z); if (rand() > ga * 1.15) continue;
-    q.setFromAxisAngle(V3(0, 1, 0), rand() * TAU); const sc = (0.7 + rand() * 1.0) * (0.6 + ga * 0.6); s.set(sc, sc * (0.8 + rand() * 0.6), sc);
-    m4.compose(V3(x, groundH(x, z) - 0.01, z), q, s); mesh.setMatrixAt(k, m4);
-    groundColor(x, z, c); c.multiplyScalar(1.3 + rand() * 0.4); mesh.setColorAt(k, c); k++;
-  }
-  mesh.count = k; mesh.receiveShadow = true; scene.add(mesh);
-})();
+// 8 cm rings across the yard, then ever wider ones out to the hills
+scene.add(makeGround({ rings: 400, segs: 420, ringAt: (t) => t < 0.55 ? 18 * t / 0.55 : 18 * Math.pow(320 / 18, (t - 0.55) / 0.45), height: groundH, color: groundColor, map: groundDetail, uvScale: 1.7, bump: 0.5 }));
+const tufts = (n, size, r0, r1, k) => makeGrass({ patchMat, rand, n, size, color: groundColor, pick: () => {
+  const a = rand() * TAU, r = r0 + Math.pow(rand(), k) * (r1 - r0), x = Math.cos(a) * r, z = Math.sin(a) * r, g = grassAmount(x, z);
+  if (rand() > g * 1.1) return null;
+  for (const k2 in SITES) if (Math.hypot(x - SITES[k2].x, z - SITES[k2].z) < 1.6) return null;
+  return [x, groundH(x, z), z, g];
+} });
+scene.add(tufts(2400, 0.5, 6.5, 17, 0.7), tufts(11000, 0.95, 14, 58, 1.5));   // trodden short in the yard, taller outside
 
 /* =====================================================================
-   Trees, hills, a city wall on the skyline
+   Trees, hills and field stones
    ===================================================================== */
-function paint(geo, colA, colB, k = 0.6) {
-  const p = geo.attributes.position, cols = new Float32Array(p.count * 3), c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) { const t = clamp(0.5 + n3(p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k), 0, 1); c.copy(colA).lerp(colB, t); cols.set([c.r, c.g, c.b], i * 3); }
-  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); return geo;
-}
-function jitter(geo, amt, k = 1.7) {
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    p.setXYZ(i, x + n3(x * k, y * k, z * k + 3) * amt, y + n3(x * k + 7, y * k, z * k) * amt * 0.6, z + n3(x * k, y * k + 11, z * k) * amt);
-  }
-  geo.computeVertexNormals(); return geo;
-}
-const prep = (g) => { if (g.attributes.uv) g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; };
-function poplarGeo(seed) {
-  const parts = [], r = mulberry32(seed);
-  const trunk = new THREE.CylinderGeometry(0.1, 0.2, 4, 7); trunk.translate(0, 2, 0); paint(trunk, C('#5b5249'), C('#3a332c')); parts.push(trunk);
-  for (let k = 0; k < 7; k++) {
-    const rad = (0.95 - Math.abs(k - 2.5) * 0.14) * (0.85 + r() * 0.3), blob = new THREE.IcosahedronGeometry(rad, 1);
-    blob.scale(1, 1.9, 1); blob.translate((r() - 0.5) * 0.3, 2.4 + k * 1.05, (r() - 0.5) * 0.3);
-    jitter(blob, 0.16, 1.6 + seed); paint(blob, C('#2c3d1f'), C('#5a6a2e'), 1.0); parts.push(blob);
-  }
-  return mergeGeometries(parts.map(prep));
-}
-function elmGeo(seed) {
-  const parts = [], r = mulberry32(seed);
-  const trunk = new THREE.CylinderGeometry(0.12, 0.24, 3.0, 7); trunk.translate(0, 1.5, 0); paint(trunk, C('#4a3b2c'), C('#2e241b')); parts.push(trunk);
-  for (let k = 0; k < 7; k++) {
-    const rad = 1.0 + r() * 0.7, a = r() * TAU, d = k === 0 ? 0 : 0.7 + r() * 0.6;
-    const blob = new THREE.IcosahedronGeometry(rad, 1); blob.translate(Math.cos(a) * d, 3.4 + r() * 1.1 + (k === 0 ? 0.5 : 0), Math.sin(a) * d);
-    jitter(blob, 0.28, 1.2 + seed); paint(blob, C('#2b3a1d'), C('#5e652d'), 0.8); parts.push(blob);
-  }
-  return mergeGeometries(parts.map(prep));
-}
-function willowGeo(seed) {
-  const parts = [], r = mulberry32(seed);
-  const trunk = new THREE.CylinderGeometry(0.16, 0.3, 2.4, 7); trunk.translate(0, 1.2, 0); trunk.rotateZ(0.12); paint(trunk, C('#4b4236'), C('#2f2920')); parts.push(trunk);
-  const dome = new THREE.IcosahedronGeometry(1.6, 1); dome.scale(1.15, 0.7, 1.15); dome.translate(0.25, 3.1, 0); jitter(dome, 0.25, 1.4 + seed); paint(dome, C('#475a26'), C('#7d8a3c'), 0.9); parts.push(dome);
-  for (let k = 0; k < 14; k++) {
-    const a = k / 14 * TAU + r() * 0.3, d = 1.2 + r() * 0.5, h = 1.6 + r() * 1.0;
-    const cone = new THREE.ConeGeometry(0.35 + r() * 0.2, h, 6, 2); cone.rotateX(Math.PI); cone.translate(0.25 + Math.cos(a) * d, 3.0 - h / 2 + 0.2, Math.sin(a) * d);
-    jitter(cone, 0.08, 2.2); paint(cone, C('#56682b'), C('#8a9642'), 1.2); parts.push(cone);
-  }
-  return mergeGeometries(parts.map(prep));
-}
 (() => {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
-  const place = (geo, n, pick) => {
-    const mesh = new THREE.InstancedMesh(geo, mat, n); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(); let k = 0;
-    for (let tries = 0; tries < 6000 && k < n; tries++) {
-      const p = pick(); if (!p) continue;
-      const [x, z] = p, sc = 0.8 + rand() * 0.6; q.setFromAxisAngle(V3(0, 1, 0), rand() * TAU);
-      m4.compose(V3(x, groundH(x, z) - 0.1, z), q, V3(sc * (0.9 + rand() * 0.2), sc, sc * (0.9 + rand() * 0.2))); mesh.setMatrixAt(k++, m4);
-    }
-    mesh.count = k; mesh.receiveShadow = true; scene.add(mesh);
-  };
-  const open = (x, z) => worksDist(x, z) > 4 && pathDist(x, z) > 2.2 && Math.abs(x - streamX(z)) > 4;
-  const camA = Math.atan2(24, 20);
+  const mat = treeMat(), camA = Math.atan2(29, 21.5);   // keep the opening view clear
   const field = (rMin, rMax) => () => {
-    const a = rand() * TAU, rad = rMin + Math.pow(rand(), 0.9) * (rMax - rMin), x = Math.cos(a) * rad, z = Math.sin(a) * rad;
-    const dc = Math.abs(((a - camA + Math.PI) % TAU + TAU) % TAU - Math.PI); if (dc < 0.55 && rad < 34) return null;
-    return open(x, z) ? [x, z] : null;
+    const a = rand() * TAU, r = rMin + Math.pow(rand(), 0.9) * (rMax - rMin), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.abs(((a - camA + Math.PI) % TAU + TAU) % TAU - Math.PI) < 0.55 && r < 44) return null;
+    return worksDist(x, z) > 4 && pathDist(x, z) > 2.2 && Math.abs(x - streamX(z)) > 4 ? [x, groundH(x, z), z] : null;
   };
-  place(poplarGeo(1), 46, field(20, 75)); place(poplarGeo(2), 40, field(22, 80));
-  place(elmGeo(3), 26, field(19, 70)); place(elmGeo(4), 22, field(24, 75));
-  place(willowGeo(5), 26, () => {
-    const z = rr(-60, 60); if (Math.abs(z + 1.6) < 9 || Math.abs(z) < 18 && rand() < 0.6) return null;
-    const side = rand() < 0.5 ? -1 : 1, x = streamX(z) + side * rr(3.6, 5.5);
-    return worksDist(x, z) > -3 || Math.abs(z) > 14 ? [x, z] : null;
-  });
-  // distant ridges
-  const ridge = (R, h0, h1, seed, color) => {
-    const segs = 360, pos = [], idx = [];
-    for (let j = 0; j <= segs; j++) {
-      const a = j / segs * TAU, cx = Math.cos(a), sz = Math.sin(a);
-      const h = h0 + (h1 - h0) * clamp(0.5 + fbm2(cx * 2.2 + seed, sz * 2.2 - seed, 5) * 1.1, 0, 1);
-      const rr2 = R * (1 + 0.05 * n2(cx * 3 + seed, sz * 3));
-      pos.push(cx * rr2, -6, sz * rr2, cx * rr2, h, sz * rr2);
-      if (j < segs) { const b = j * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })));
-  };
-  ridge(300, 18, 40, 1.3, '#2a2c2a'); ridge(520, 35, 80, 7.1, '#30333a');
-})();
+  const size = { min: 0.8, max: 1.4 };
+  scene.add(plant(poplarGeo(1, geo), mat, 50, field(23, 80), rand, size), plant(poplarGeo(2, geo), mat, 44, field(25, 86), rand, size));
+  scene.add(plant(elmGeo(3, geo), mat, 28, field(22, 74), rand, size), plant(elmGeo(4, geo), mat, 24, field(26, 80), rand, size));
+  scene.add(plant(willowGeo(5, geo), mat, 26, () => {
+    const z = rr(-75, 75), x = streamX(z) + (rand() < 0.5 ? -1 : 1) * rr(3.6, 5.5);
+    return (z > -29 && z < 46) || worksDist(x, z) < 0 ? null : [x, groundH(x, z), z];
+  }, rand, size));
+  scene.add(makeRidge({ R: 300, h0: 18, h1: 40, seed: 1.3, color: '#2a2c2a', fbm2 }), makeRidge({ R: 520, h0: 35, h1: 80, seed: 7.1, color: '#30333a', fbm2 }));
 
-function makeLumpGeo(detail = 1, rough = 0.3, seed = 1, stretch = [1, 1, 1]) {
-  let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g);
-  const p = g.attributes.position, o = seed * 13.7;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const d = 1 + rough * fbm3(x * 1.3 + o, y * 1.3, z * 1.3 - o, 3) * 1.6;
-    p.setXYZ(i, x * d * stretch[0], y * d * stretch[1], z * d * stretch[2]);
-  }
-  g.computeVertexNormals(); return g;
-}
-// field stones
-(() => {
-  const g = makeLumpGeo(2, 0.32, 9), mat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
-  const N = 90, mesh = new THREE.InstancedMesh(g, mat, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(); let k = 0;
+  const N = 90, mesh = new THREE.InstancedMesh(lump(2, 0.32, 9), new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(); let k = 0;
   for (let tries = 0; tries < 3000 && k < N; tries++) {
-    const a = rand() * TAU, rad = 10 + Math.pow(rand(), 1.4) * 30, x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+    const a = rand() * TAU, r = 12 + Math.pow(rand(), 1.4) * 30, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (worksDist(x, z) < 1 || pathDist(x, z) < 1.2 || Math.abs(x - streamX(z)) < 2.6) continue;
     const s = 0.08 + Math.pow(rand(), 3) * 0.6; q.random();
     m4.compose(V3(x, groundH(x, z) - s * 0.35, z), q, V3(s * (0.8 + rand() * 0.5), s * (0.5 + rand() * 0.4), s * (0.8 + rand() * 0.5))); mesh.setMatrixAt(k, m4);
-    c.set('#7a7064').lerp(C('#4d443b'), rand()); mesh.setColorAt(k, c); k++;
+    mesh.setColorAt(k++, c.set('#7a7064').lerp(C('#4d443b'), rand()));
   }
   mesh.count = k; mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
 })();
@@ -386,21 +273,23 @@ function makeLumpGeo(detail = 1, rough = 0.3, seed = 1, stretch = [1, 1, 1]) {
 const woodMat = new THREE.MeshStandardMaterial({ map: woodT, roughness: 0.8 });
 const darkWoodMat = new THREE.MeshStandardMaterial({ map: woodT, color: C('#6a5a4a'), roughness: 0.85 });
 const ironMat = new THREE.MeshStandardMaterial({ color: C('#2e2b29'), roughness: 0.55, metalness: 0.75 });
-const TRIPLANAR_GLSL = /* glsl */`
-uniform sampler2D uDetail; varying vec3 vWN;
-float triD(vec3 p, vec3 n, float s){ vec3 w = pow(abs(n), vec3(4.0)); w /= dot(w, vec3(1.0)); return texture2D(uDetail, p.zy * s).r * w.x + texture2D(uDetail, p.xz * s).r * w.y + texture2D(uDetail, p.xy * s).r * w.z; }
-vec3 perturbN(vec3 sp, vec3 sn, vec2 dHdxy, float fd){ vec3 sx = normalize(dFdx(sp)); vec3 sy = normalize(dFdy(sp)); vec3 R1 = cross(sy, sn); vec3 R2 = cross(sn, sx); float det = dot(sx, R1) * fd; vec3 grad = sign(det) * (dHdxy.x * R1 + dHdxy.y * R2); return normalize(abs(det) * sn - grad); }
-`;
-const WN_V = { vPars: 'varying vec3 vWN;', vMain: 'vWN = normalize(mat3(modelMatrix) * objectNormal);' };
-// rammed earth: layers about 12 cm thick show on steep faces
-const RAMMED_COLOR = (w, s = '1.2') => /* glsl */`
+// timber: beams and logs with their own grain, many to a mesh; DARK is weathered wood
+const timberMat = new THREE.MeshStandardMaterial({ map: woodT, vertexColors: true, roughness: 0.82, color: new THREE.Color(1.75, 2.1, 2.8) });
+const CUT_END = new THREE.Color(1.35, 1.25, 1.0), DARK = '#b5aea5', WET = '#a19a92'; let grain = 0;
+const beam = (a, b, w, t = w, o = {}) => plankGeo(a, b, w, t, { end: CUT_END, seed: grain += 1.7, ...o });
+const log = (a, b, r0, r1 = r0, o = {}) => logGeo(a, b, r0, r1, { seg: 10, rows: 3, end: CUT_END, seed: grain += 1.7, ...o });
+const timber = (...pieces) => new Batch().add(...pieces).mesh(timberMat);
+const frames = new Batch();   // all the timber that stands still
+// boards side by side across z, W wide in all
+const boards = (x0, x1, W, n, t, y, o) => Array.from({ length: n }, (_, i) => { const z = (i + 0.5 - n / 2) * W / n; return beam(V3(x0, y, z), V3(x1, y, z), W / n - 0.006, t, o); });
+// rammed earth: layers `lift` metres thick show on steep faces
+const RAMMED_COLOR = (w, s = '1.2', lift = '0.12') => /* glsl */`
   float dtl = triD(vWPos, vWN, ${s}); diffuseColor.rgb *= mix(0.72, 1.18, dtl);
   if (gl_FrontFacing) {
-    float ly = vWPos.y / 0.12 + 0.3 * bNoise(vec3(vWPos.xz * 1.3, 1.0)); float fl = fract(ly);
+    float ly = vWPos.y / ${lift} + 0.3 * bNoise(vec3(vWPos.xz * 1.3, 1.0)); float fl = fract(ly);
     float ww = (${w}) * smoothstep(0.85, 0.45, abs(vWN.y));
     diffuseColor.rgb *= mix(1.0, (1.0 - 0.26 * smoothstep(0.12, 0.0, fl) - 0.1 * smoothstep(0.86, 1.0, fl)) * (0.92 + 0.15 * bHash(vec3(floor(ly), 2.0, 5.0))), ww);
   }`;
-const BUMP_N = (s = '1.2', k = '2.0') => `if (gl_FrontFacing) { float hh = triD(vWPos, vWN, ${s}); normal = perturbN(-vViewPosition, normal, vec2(dFdx(hh), dFdy(hh)) * ${k}, faceDirection); }`;
 
 /* =====================================================================
    A city wall of rammed earth on the skyline
@@ -408,25 +297,25 @@ const BUMP_N = (s = '1.2', k = '2.0') => `if (gl_FrontFacing) { float hh = triD(
 (() => {
   const line = [[-190, -112], [-110, -98], [-40, -104], [20, -112], [95, -100], [170, -118]];
   const curve = new THREE.CatmullRomCurve3(line.map(([x, z]) => V3(x, 0, z)));
-  const N = 260, sec = [[-6.5, -3], [-6.5, 0], [-3.8, 10], [3.8, 10], [6.5, 0], [6.5, -3]];
-  const pos = [], idx = [], P = V3(), T = V3();
+  const N = 260, pos = [], idx = [], P = V3(), T = V3(); let top = 10;
+  for (let i = 0; i <= 20; i++) { curve.getPointAt(i / 20, P); top += groundH(P.x, P.z) / 21; }   // the top runs level, with a parapet on the outer edge
+  const sec = [[-7.2, null], [-3.9, 1.3], [-3.3, 1.3], [-3.3, 0], [3.8, 0], [7.2, null]];
   for (let i = 0; i <= N; i++) {
     curve.getPointAt(i / N, P); curve.getTangentAt(i / N, T); const sx = -T.z, sz = T.x;
     let base = Infinity; for (const o of [-6, 0, 6]) base = Math.min(base, groundH(P.x + sx * o, P.z + sz * o));
-    sec.forEach(([o, y]) => pos.push(P.x + sx * o, base + y, P.z + sz * o));
+    sec.forEach(([o, y]) => pos.push(P.x + sx * o, y === null ? base - 0.5 : top + y, P.z + sz * o));
     if (i < N) for (let j = 0; j < sec.length - 1; j++) { const a = i * sec.length + j, b = a + sec.length; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
   const ng = g.toNonIndexed(); ng.computeVertexNormals();
   const mat = patchMat(new THREE.MeshStandardMaterial({ color: C('#8c7253'), roughness: 1, side: THREE.DoubleSide }), {
-    clip: false, key: 'citywall', uniforms: { uDetail: { value: clayDetail } }, ...WN_V, fPars: TRIPLANAR_GLSL,
-    color: RAMMED_COLOR('1.0', '0.3').replace('/ 0.12', '/ 0.45'),
+    ...TRIPLANAR(clayDetail), clip: false, key: 'citywall', color: RAMMED_COLOR('1.0', '0.3', '0.45'),
   });
   const wall = new THREE.Mesh(ng, mat); wall.receiveShadow = true; scene.add(wall);
   // watchtowers with tiled roofs
   [0.36, 0.52, 0.71].forEach((t) => {
     curve.getPointAt(t, P); curve.getTangentAt(t, T);
-    const base = groundH(P.x, P.z) + 10, ang = Math.atan2(T.x, T.z);
+    const base = top, ang = Math.atan2(T.x, T.z);
     const body = new THREE.Mesh(new THREE.BoxGeometry(7, 4.2, 7), new THREE.MeshStandardMaterial({ color: C('#6b5440'), roughness: 0.95 }));
     body.position.set(P.x, base + 2.1, P.z); body.rotation.y = ang; scene.add(body);
     const roof = hipRoof(9.4, 9.4, 3.2, 0.9); roof.position.set(P.x, base + 4.2, P.z); roof.rotation.y = ang; scene.add(roof);
@@ -459,77 +348,20 @@ function hipRoof(W, D, H, rl = Math.max(0, W / 2 - D / 2)) {
    The stream (it turns the waterwheel)
    ===================================================================== */
 const WHEEL = { z: -1.6, y: 1.05, R: 1.85, w: 0.78 }; WHEEL.x = streamX(WHEEL.z);
-const waterU = { uTop: skyU.uTop, uMid: skyU.uMid, uHor: skyU.uHor, uGround: skyU.uGround, uSunDir: skyU.uSunDir, uSunCol: skyU.uSunCol, uSunSize: skyU.uSunSize };
 (() => {
-  const pos = [], uv = [], idx = [], NZ = 320, NX = 8, z0 = -78, z1 = 78, hw = STREAM.w + 0.8;
-  for (let i = 0; i <= NZ; i++) {
-    const z = z0 + (z1 - z0) * i / NZ, cx = streamX(z);
-    for (let j = 0; j <= NX; j++) { const u = j / NX; pos.push(cx + (u - 0.5) * 2 * hw, STREAM.y, z); uv.push(u, z); }
-  }
-  for (let i = 0; i < NZ; i++) for (let j = 0; j < NX; j++) { const a = i * (NX + 1) + j, b = a + NX + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const mat = patchMat(new THREE.MeshStandardMaterial({ color: C('#3a4434'), roughness: 0.35, metalness: 0.0 }), {
-    clip: false, key: 'water', uniforms: waterU,
-    fPars: `uniform vec3 uTop, uMid, uHor, uGround, uSunCol, uSunDir; uniform float uSunSize; vec3 gNw;\n${SKY_GLSL}`,
-    color: /* glsl */`{
-      float dw = length((vWPos.xz - vec2(${f4(WHEEL.x)}, ${f4(WHEEL.z)})) / vec2(1.4, 2.6));
-      float foam = smoothstep(1.4, 0.3, dw) * smoothstep(0.45, 0.75, bFbm(vec3(vWPos.xz * 3.0 + vec2(0.0, uTime * 2.2), uTime)));
-      float edge = smoothstep(${f4(STREAM.w + 0.3)}, ${f4(STREAM.w + 0.75)}, abs(vWPos.x - ${f4(11.6)} - 0.9 * sin(vWPos.z * 0.045 + 0.6) - 0.35 * sin(vWPos.z * 0.13)));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.55), foam * 0.75 + edge * 0.25);
-    }`,
-    normal: /* glsl */`{
-      vec2 wp = vWPos.xz * vec2(1.7, 0.8) + vec2(0.0, uTime * 1.1); float tt = uTime * 0.35; float e = 0.06;
-      float h0 = bFbm(vec3(wp, tt)), hx = bFbm(vec3(wp + vec2(e, 0.0), tt)), hz = bFbm(vec3(wp + vec2(0.0, e), tt));
-      gNw = normalize(vec3(-(hx - h0) / e * 0.1, 1.0, -(hz - h0) / e * 0.1));
-      normal = normalize((viewMatrix * vec4(gNw, 0.0)).xyz);
-    }`,
-    emissive: /* glsl */`{
-      vec3 V = normalize(vWPos - cameraPosition); vec3 R = reflect(V, gNw); R.y = abs(R.y) + 0.02;
-      float fres = 0.03 + 0.97 * pow(1.0 - max(dot(-V, gNw), 0.0), 5.0);
-      totalEmissiveRadiance += skyCol(R) * fres * 0.85;
-    }`,
-  });
-  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m);
+  const P = Array.from({ length: 80 }, (_, i) => V3(streamX(78 - i * 2), STREAM.y, 78 - i * 2));
+  const m = new THREE.Mesh(ribbon(P, 2 * (STREAM.w + 0.8), 0, 240), waterMat(patchMat, skyU, 'stream', { color: '#3a4434', speed: 1.1, length: 160, across: 5, ripple: 0.07,
+    foam: `0.015 + 0.9 * smoothstep(1.3, 0.2, length((vWPos.xz - vec2(${f4(WHEEL.x)}, ${f4(WHEEL.z - 1.1)})) / vec2(1.1, 2.6)))` }));
+  m.receiveShadow = true; scene.add(m);
 })();
 
 /* =====================================================================
    The furnace (all furnace parts live in a group raised to the hearth floor)
    ===================================================================== */
 const furnace = new THREE.Group(); furnace.position.y = FY; scene.add(furnace);
-const angDist = (a, b) => Math.abs(((a - b + Math.PI) % TAU + TAU) % TAU - Math.PI);
-
-// a solid of revolution with an elliptical section; profile points carry {rx, rz, y}
-function ellLathe(prof, segs, { disp, color, attrs } = {}) {
-  const n = prof.length, N = n * segs, pos = new Float32Array(N * 3), uvs = new Float32Array(N * 2);
-  const cols = color ? new Float32Array(N * 3) : null, extra = {}, c = new THREE.Color();
-  if (attrs) for (const key in attrs) extra[key] = new Float32Array(N);
-  for (let i = 0; i < n; i++) {
-    const p = prof[i];
-    for (let j = 0; j < segs; j++) {
-      const th = j / segs * TAU, k = i * segs + j, cx = Math.cos(th), sz = Math.sin(th);
-      let x = cx * p.rx, z = sz * p.rz;
-      if (disp && p.rx > 0.0005) {
-        let nx = cx / p.rx, nz = sz / p.rz; const nl = Math.hypot(nx, nz) || 1; const s = disp(p, th, x, z);
-        x += nx / nl * s; z += nz / nl * s;
-      }
-      pos[k * 3] = x; pos[k * 3 + 1] = p.y; pos[k * 3 + 2] = z;
-      uvs[k * 2] = th / TAU * 4; uvs[k * 2 + 1] = p.y;
-      if (cols) { color(p, th, x, p.y, z, c); cols[k * 3] = c.r; cols[k * 3 + 1] = c.g; cols[k * 3 + 2] = c.b; }
-      if (attrs) for (const key in attrs) extra[key][k] = attrs[key](p, th, x, p.y, z);
-    }
-  }
-  const idx = [];
-  for (let i = 0; i < n - 1; i++) for (let j = 0; j < segs; j++) {
-    const j1 = (j + 1) % segs, a = i * segs + j, b = i * segs + j1, cc = (i + 1) * segs + j, d = (i + 1) * segs + j1;
-    idx.push(a, b, cc, b, d, cc);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  if (cols) g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  for (const key in extra) g.setAttribute(key, new THREE.BufferAttribute(extra[key], 1));
-  g.setIndex(idx); g.computeVertexNormals(); return g;
-}
-const latheSolid = (prof, segs) => ellLathe(prof.map(([r, y]) => ({ rx: r, rz: r, y })), segs);
+// a solid of revolution with an elliptical plan; profile points carry {rx, rz, y}
+const ellipse = (q, th) => q.rx < 1e-6 ? 0 : 1 / Math.hypot(Math.cos(th) / q.rx, Math.sin(th) / q.rz);
+const ellLathe = (prof, segs, o) => ringLathe(prof, segs, ellipse, o);
 
 /* ---- the clay shaft ---- */
 const FC = { loessA: C('#b08d62'), loessB: C('#93734f'), red: C('#a6533a'), soot: C('#221d1a'), ash: C('#bdb2a1'), vit: C('#222426'), vitG: C('#2e332b'), inner: C('#5c3424'), base: C('#7e6147') };
@@ -574,14 +406,15 @@ const WALL_SECTION = /* glsl */`
   col = mix(vec3(0.06, 0.07, 0.06), col, smoothstep(0.0, 0.025, d));
   diffuseColor.rgb = col * (0.84 + 0.3 * bNoise(capP * 55.0));
 `;
+const T = TRIPLANAR(clayDetail);
 const clayMat = patchMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 }), {
-  key: 'furnace', capDepth: true, uniforms: { uDetail: { value: clayDetail } },
-  vPars: 'attribute float heat; attribute float outerW; varying float vHeat; varying float vOuter; varying vec3 vWN;',
-  vMain: 'vHeat = heat; vOuter = outerW; vWN = normalize(mat3(modelMatrix) * objectNormal);',
-  fPars: `varying float vHeat; varying float vOuter;\n${TRIPLANAR_GLSL}`,
-  discard: '{ vec3 lp = (gl_FrontFacing ? vWPos : capP) - vec3(0.0, FY, 0.0); if (inTuy(lp) || inTap(lp)) discard; }',
+  key: 'furnace', capDepth: true, uniforms: T.uniforms,
+  vPars: `attribute float heat; attribute float outerW; varying float vHeat; varying float vOuter; ${T.vPars}`,
+  vMain: `vHeat = heat; vOuter = outerW; ${T.vMain}`,
+  fPars: `varying float vHeat; varying float vOuter;\n${T.fPars}`,
+  discard: '{ vec3 lp = (gl_FrontFacing ? vWPos : capP) - vec3(0.0, FY, 0.0); if (inTuy(lp) || inTap(lp) || capHit && !inWall(lp)) discard; }',
   color: RAMMED_COLOR('vOuter'),
-  normal: BUMP_N(),
+  normal: bumpN(1.2, 2),
   cap: WALL_SECTION,
   emissive: /* glsl */`{
     float h = vHeat;
@@ -593,7 +426,7 @@ const clayMat = patchMat(new THREE.MeshStandardMaterial({ vertexColors: true, ro
 const body = new THREE.Mesh(ellLathe(bodyProfile, 168, {
   disp: (p, th, x, z) => {
     const w = p.tag === 2 ? 1 : p.tag === 1 ? 0.6 : p.tag === 0 ? 0.45 : 0.35;
-    return w * (0.035 * fbm3(x * 0.7, p.y * 0.9, z * 0.7, 4) + 0.01 * n3(x * 3, p.y * 3, z * 3));
+    return { r: w * (0.035 * fbm3(x * 0.7, p.y * 0.9, z * 0.7, 4) + 0.01 * n3(x * 3, p.y * 3, z * 3)) };
   },
   color: furnaceColor,
   attrs: { heat: (p, th, x, y) => p.tag === 0 ? heatAt(y) : p.tag === 1 ? 0.22 * sstep(1.2, 1.0, p.rx) : 0, outerW: (p) => p.tag >= 2 ? 1 : 0 },
@@ -603,14 +436,13 @@ furnace.add(body);
 
 /* ---- the raised clay platform with its retaining edge of red clay ---- */
 const plinthMat = patchMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), {
-  key: 'plinth', capDepth: true, uniforms: { uDetail: { value: clayDetail } }, ...WN_V,
-  fPars: TRIPLANAR_GLSL, color: RAMMED_COLOR('1.0'), normal: BUMP_N(),
+  key: 'plinth', capDepth: true, discard: 'if (capHit && !inPlatform(capP)) discard;', ...TRIPLANAR(clayDetail), color: RAMMED_COLOR('1.0'), normal: bumpN(1.2, 2),
   cap: 'float lv = capP.y / 0.12 + 0.3 * bNoise(capP * 2.0); diffuseColor.rgb = mix(vec3(0.4, 0.3, 0.2), vec3(0.48, 0.24, 0.15), smoothstep(3.6, 3.9, length(capP.xz / vec2(1.0, 1.17)))) * (1.0 - 0.2 * smoothstep(0.1, 0.0, fract(lv))) * (0.8 + 0.4 * bNoise(capP * 40.0));',
 });
 const plinth = (() => {
   const P = [[2.79, 3.35, -0.1], [2.79, 3.35, 0.5], [3.3, 3.9, 0.5], [3.62, 4.28, 0.488], [3.85, 4.52, 0.43], [3.97, 4.63, 0.26], [4.0, 4.66, 0.0], [4.0, 4.66, -0.1], [2.79, 3.35, -0.1]];
   const g = ellLathe(P.map(([a, b, y]) => ({ rx: a, rz: b, y })), 140, {
-    disp: (p, th, x, z) => 0.025 * fbm3(x * 0.8, p.y * 2, z * 0.8, 3) * sstep(3.4, 3.9, p.rx),
+    disp: (p, th, x, z) => ({ r: 0.025 * fbm3(x * 0.8, p.y * 2, z * 0.8, 3) * sstep(3.4, 3.9, p.rx) }),
     color: (p, th, x, y, z, out) => {
       const n = fbm3(x * 0.9, y, z * 0.9, 3);
       out.copy(C('#6e5641')).lerp(C('#8b6c4c'), clamp(0.5 + n, 0, 1));
@@ -624,7 +456,7 @@ const plinth = (() => {
 
 /* ---- tuyeres: clay pipes through the long walls ---- */
 const tuyMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#8f6c52'), roughness: 0.9 }), {
-  key: 'tuyere', uniforms: { uDetail: { value: clayDetail } }, ...WN_V, fPars: TRIPLANAR_GLSL,
+  key: 'tuyere', ...TRIPLANAR(clayDetail),
   color: 'diffuseColor.rgb *= mix(0.7, 1.15, triD(vWPos, vWN, 3.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08), smoothstep(1.05, 1.45, abs(vWPos.x)) * smoothstep(1.7, 1.45, abs(vWPos.x)));',
   cap: 'diffuseColor.rgb = vec3(0.42, 0.3, 0.22) * (0.8 + 0.4 * bNoise(capP * 60.0));',
   emissive: '{ vec3 q = gl_FrontFacing ? vWPos : capP; float h = smoothstep(1.75, 1.2, abs(q.x)); totalEmissiveRadiance += heatRamp(h) * h * (2.4 + 2.0 * uBlast) * uFire; }',
@@ -653,7 +485,7 @@ const liningMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#2a201b'),
     totalEmissiveRadiance += heatRamp(h) * h * 2.2 * max(uFire, on) * (0.85 + 0.3 * bNoise(vWPos * 12.0 + uTime)); }`,
 });
 const plugMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#9c7a5a'), roughness: 0.95 }), {
-  key: 'plug', uniforms: { uDetail: { value: clayDetail } }, ...WN_V, fPars: TRIPLANAR_GLSL,
+  key: 'plug', ...TRIPLANAR(clayDetail),
   color: 'diffuseColor.rgb *= mix(0.72, 1.15, triD(vWPos, vWN, 4.0));',
   cap: 'diffuseColor.rgb = vec3(0.45, 0.33, 0.24);',
   emissive: '{ float h = smoothstep(3.3, 3.15, vWPos.z) * 0.5; totalEmissiveRadiance += heatRamp(h) * h * 1.5 * uFire; }',
@@ -669,13 +501,13 @@ const holes = [TAP, SLAGH].map((H) => {
 
 /* ---- inside: molten iron, slag and the burden of charcoal, ore and limestone ---- */
 const ironPoolMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#2a1a10'), roughness: 0.3, metalness: 0.2 }), {
-  key: 'ironpool', capDepth: true, cap: 'diffuseColor.rgb = vec3(0.16, 0.1, 0.06);',
-  emissive: '{ vec3 q = capP; float n = bFbm(vec3(q.x * 2.2 + uTime * 0.15, q.y * 7.0, q.z * 2.2 - uTime * 0.1)); float h = 0.87 + 0.13 * n; totalEmissiveRadiance += heatRamp(h) * (1.25 + 0.6 * n) * (0.55 + 0.45 * uFire); }',
+  key: 'ironpool', capDepth: true, discard: `if (capHit && !inShaft(capP - vec3(0.0, FY, 0.0), -1.0, ${f4(IRON_TOP)})) discard;`, cap: 'diffuseColor.rgb = vec3(0.16, 0.1, 0.06);',
+  emissive: '{ vec3 q = capP; float n = bFbm(vec3(q.x * 2.2 + uTime * 0.15, q.y * 7.0, q.z * 2.2 - uTime * 0.1)); float h = 0.87 + 0.13 * n; totalEmissiveRadiance += heatRamp(h) * (0.5 + 0.55 * n) * (0.55 + 0.45 * uFire); }',
 });
 const ironPool = new THREE.Mesh(ellLathe([
   { rx: 0, rz: 0, y: -0.072 }, ...PROF.inner.slice(1, 4).map(([a, b, y]) => ({ rx: a - 0.008, rz: b - 0.008, y: y + 0.006 })),
   { rx: inRx(IRON_TOP) - 0.008, rz: inRz(IRON_TOP) - 0.008, y: IRON_TOP }, { rx: 0, rz: 0, y: IRON_TOP },
-], 96), ironPoolMat);
+].reverse(), 96), ironPoolMat);
 furnace.add(ironPool);
 
 const BURDENU = { uDesc: { value: 0 } };
@@ -699,7 +531,7 @@ gEm = vec3(0.0);
     float crust = smoothstep(0.55, 0.75, bFbm(vec3(lp.xz * 2.0, ly * 4.0) + 7.0));
     diffuseColor.rgb = vec3(0.1, 0.06, 0.04);
     float h = (0.6 + 0.28 * n) * (1.0 - 0.35 * crust);
-    gEm = heatRamp(h * 0.8) * h * 1.6;
+    gEm = heatRamp(h * 0.72) * h * 0.95;
   } else {
     // a section through the sinking burden: layers of charcoal and of ore with limestone
     vec2 q = vec2(lp.x, ly + uDesc);
@@ -715,16 +547,16 @@ gEm = vec3(0.0);
     if (type == 1.0) {
       col = mix(vec3(0.36, 0.13, 0.075), vec3(0.075, 0.07, 0.07), smoothstep(4.5, 3.7, cly));
       col = mix(col, vec3(0.36, 0.35, 0.34), smoothstep(3.0, 2.3, cly));
-      gEm = heatRamp(hh * 0.85) * hh * hh * 0.45 + heatRamp(0.9) * melt * 1.3 * fl;
+      gEm = heatRamp(hh * 0.85) * hh * hh * 0.45 + heatRamp(0.88) * melt * 0.8 * fl;
     } else if (type == 2.0) {
       col = mix(vec3(0.52, 0.5, 0.47), vec3(0.82, 0.8, 0.76), smoothstep(3.4, 2.5, cly));
       gEm = heatRamp(hh * 0.8) * hh * hh * 0.3;
     } else {
       col = vec3(0.032, 0.03, 0.028) * (0.7 + 0.6 * bHash(vec3(floor(cid), 3.0)));
-      gEm = heatRamp(hh * 0.92) * hh * hh * (1.0 + 0.4 * fl) * 1.25;
+      gEm = heatRamp(hh * 0.92) * hh * hh * (1.0 + 0.4 * fl) * 0.62;
     }
     col *= 1.0 - 0.85 * gap;
-    gEm = mix(gEm, heatRamp(hh * 0.95) * hh * (0.55 + 0.6 * fl), gap);
+    gEm = mix(gEm, heatRamp(hh * 0.95) * hh * (0.3 + 0.4 * fl), gap);
     // the raceway: a hollow of white-hot burning charcoal in front of each tuyere
     float rw = 0.0;
     for (int k = 0; k < 2; k++) {
@@ -734,18 +566,18 @@ gEm = vec3(0.0);
       rw = max(rw, smoothstep(1.0, 0.3, length(dd) + 0.25 * bNoise(vec3(lp.x * 6.0, ly * 6.0, uTime * 3.0))) * zf);
     }
     col = mix(col, vec3(0.05), rw);
-    gEm += heatRamp(0.9 + 0.1 * fl) * rw * (1.4 + 0.9 * uBlast) * fl;
+    gEm += heatRamp(0.9 + 0.1 * fl) * rw * (0.5 + 0.5 * uBlast) * fl;
     diffuseColor.rgb = col * (0.85 + 0.3 * bNoise(capP * 50.0));
   }
 }`;
 const burdenMat = patchMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
-  key: 'burden', capDepth: true, uniforms: BURDENU, fPars: 'uniform float uDesc; vec3 gEm;',
+  key: 'burden', capDepth: true, discard: `if (capHit && !inShaft(capP - vec3(0.0, FY, 0.0), ${f4(IRON_TOP)}, ${f4(STOCK)})) discard;`, uniforms: BURDENU, fPars: 'uniform float uDesc; vec3 gEm;',
   color: BURDEN_GLSL, cap: '/* shaded above */',
   emissive: 'totalEmissiveRadiance += gEm * uFire;',
 });
 const burden = new THREE.Mesh(ellLathe([
   { rx: 0, rz: 0, y: IRON_TOP }, ...[IRON_TOP, 0.5, 0.95, 1.4, 1.9, 2.5, 3.3, 4.1, 4.9, STOCK].map((y) => ({ rx: inRx(y) - 0.012, rz: inRz(y) - 0.012, y })), { rx: 0, rz: 0, y: STOCK },
-], 96), burdenMat);
+].reverse(), 96), burdenMat);
 furnace.add(burden);
 
 /* lumps of charcoal and ore heaped on top of the charge */
@@ -758,7 +590,7 @@ function lumpField(geo, n) {
   const g = geo.clone(); g.setAttribute('aHeat', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
   const m = new THREE.InstancedMesh(g, lumpMat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); return m;
 }
-const chargeGeo = makeLumpGeo(1, 0.3, 21);
+const chargeGeo = lump(1, 0.3, 21);
 (() => {
   const N = 380, top = lumpField(chargeGeo, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), ha = top.geometry.attributes.aHeat;
   for (let i = 0; i < N; i++) {
@@ -780,20 +612,20 @@ const rampY = (z) => RAMP.top - Math.max(RAMP.z0 - z, 0) * RAMP.slope;
 function midR(yw) { const y = clamp(yw - FY, 0, 5.85); return [(inRx(y) + outRx(y)) / 2, (inRz(y) + outRz(y)) / 2]; }
 function earthH(x, z) {
   const e = Math.hypot(x / 2.8, z / 3.36), dOut = (e - 1) * 3.0;
-  let h = clamp(2.7 - 0.95 * dOut, 0, 2.7) * sstep(-1.05, -1.6, z);
+  let h = lerp(-0.3, Math.min(2.7 - 0.95 * dOut, 2.7), sstep(-1.05, -1.6, z));   // the toe runs on under the yard
   if (z < RAMP.z0 + 0.4) h = Math.max(h, rampY(z) - Math.max(Math.abs(x) - RAMP.half, 0) * RAMP.side);
   h += 0.03 * fbm2(x * 1.3, z * 1.3, 2) * sstep(0.2, 1, h);
   if (h > 0.05) { const [a, b] = midR(h); if (Math.hypot(x / a, z / b) < 1) h = -0.3; }
-  return Math.max(h, groundH(x, z) - 0.06);
+  return Math.max(h, groundH(x, z) - 0.3);
 }
 const earthMat = patchMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), {
-  clip: false, key: 'earth', uniforms: { uDetail: { value: clayDetail } }, ...WN_V, fPars: TRIPLANAR_GLSL,
-  color: RAMMED_COLOR('1.0'), normal: BUMP_N(),
+  clip: false, key: 'earth', ...TRIPLANAR(clayDetail),
+  color: RAMMED_COLOR('1.0'), normal: bumpN(1.2, 2),
 });
 const earthworks = (() => {
-  const x0 = -8.8, x1 = 8.8, z0 = -17.2, z1 = -0.9, st = 0.085;
+  const x0 = -6.2, x1 = 6.2, z0 = -17.2, z1 = -0.9, st = 0.085;
   const NX = Math.round((x1 - x0) / st), NZ = Math.round((z1 - z0) / st);
-  const pos = new Float32Array((NX + 1) * (NZ + 1) * 3), cols = new Float32Array(pos.length), c = new THREE.Color(), idx = [];
+  const pos = new Float32Array((NX + 1) * (NZ + 1) * 3), cols = new Float32Array(pos.length), c = new THREE.Color(), gc = new THREE.Color(), idx = [];
   for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
     const x = x0 + (x1 - x0) * i / NX, z = z0 + (z1 - z0) * j / NZ, h = earthH(x, z), k = j * (NX + 1) + i;
     pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
@@ -801,7 +633,7 @@ const earthworks = (() => {
     c.copy(C('#8f7353')).lerp(C('#a2855f'), clamp(0.5 + n, 0, 1));
     c.lerp(C('#463b30'), onRamp * 0.75 + 0.25 * sstep(0.1, 0.4, n));
     c.lerp(C('#2c2622'), sstep(4.6, 6.3, h) * 0.5);
-    groundColor(x, z, _gc); c.lerp(_gc, sstep(0.2, 0.0, h - groundH(x, z)));
+    groundColor(x, z, gc); c.lerp(gc, sstep(0.2, 0.0, h - groundH(x, z)));
     cols[k * 3] = c.r; cols[k * 3 + 1] = c.g; cols[k * 3 + 2] = c.b;
   }
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + NX + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
@@ -809,46 +641,37 @@ const earthworks = (() => {
   const m = new THREE.Mesh(g, earthMat); m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
 })();
 // wooden treads set into the ramp
-(() => {
-  const g = new THREE.BoxGeometry(2.3, 0.07, 0.16), zs = [];
-  for (let z = -3.3; z > -15.2; z -= 0.62) zs.push(z);
-  const mesh = new THREE.InstancedMesh(g, darkWoodMat, zs.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.atan(RAMP.slope), 0, 0));
-  zs.forEach((z, i) => { m4.compose(V3(rr(-0.04, 0.04), rampY(z) + 0.02, z), q, V3(1, 1, 1)); mesh.setMatrixAt(i, m4); });
-  mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
-})();
+const treads = [];
+for (let z = -3.3; z > -15.2; z -= 0.62) treads.push(beam(V3(-1.15 + rr(-0.05, 0.05), rampY(z) + 0.02, z), V3(1.15 + rr(-0.05, 0.05), rampY(z) + 0.02, z), 0.16, 0.07, { up: V3(0, 1, -RAMP.slope), color: DARK }));
+frames.add(treads);
 
 /* =====================================================================
    Bellows: on each long side two big leather bellows, worked in turn by a
    rocking beam (by a waterwheel on the stream side, by hand on the other).
    No Han bellows survive; the mechanism follows later Chinese drawings.
    ===================================================================== */
-const leatherMat = new THREE.MeshStandardMaterial({ map: leatherTex, roughness: 0.72, side: THREE.DoubleSide });
+const leatherMat = new THREE.MeshStandardMaterial({ map: leatherTex, bumpMap: leatherTex, bumpScale: 1.5, roughness: 0.72, side: THREE.DoubleSide });
 leatherTex.repeat.set(3, 1);
 const BENCH_TOP = 0.9;
 const BEL = { x0: 4.45, L: 2.45, W: 0.92, h0: 0.14 };
 const PIV = { x: BEL.x0 + BEL.L - 0.02, y: 2.85 };        // the beam's pivot, over the rear of the bellows
 const REST_GAP = 0.4, ROD_L = PIV.y - BENCH_TOP - 0.12 - REST_GAP;
-const benchMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#7c6248'), roughness: 1 }), {
-  clip: false, key: 'bench', uniforms: { uDetail: { value: clayDetail } }, ...WN_V, fPars: TRIPLANAR_GLSL, color: RAMMED_COLOR('1.0'), normal: BUMP_N(),
-});
+const benchMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#7c6248'), roughness: 1 }), { ...TRIPLANAR(clayDetail), clip: false, key: 'bench', color: RAMMED_COLOR('1.0'), normal: bumpN(1.2, 2) });
 
 class WedgeBellows {
   constructor(parent) {
     const { L, W, h0 } = BEL;
     this.NU = 30; this.NV = 36; this.gap = REST_GAP; this.prev = REST_GAP; this.blast = 0;
     this.group = new THREE.Group(); parent.add(this.group);
-    const boardG = new THREE.BoxGeometry(L + 0.14, 0.06, W + 0.12);
-    const bottom = new THREE.Mesh(boardG, woodMat); bottom.position.set(L / 2, 0.03, 0); bottom.castShadow = bottom.receiveShadow = true; this.group.add(bottom);
+    // the bottom board, the block at the nozzle and the wooden nozzle
+    this.group.add(timber(boards(-0.07, L + 0.07, W + 0.12, 3, 0.06, 0.03), beam(V3(-0.02, 0.06 + h0 / 2, -W * 0.41), V3(-0.02, 0.06 + h0 / 2, W * 0.41), 0.24, h0 + 0.12, { color: DARK }), log(V3(-0.09, 0.06 + h0 / 2, 0), V3(-0.51, 0.06 + h0 / 2, 0), 0.09, 0.065, { color: DARK })));
     this.lid = new THREE.Group(); this.lid.position.set(0, 0.06 + h0, 0); this.group.add(this.lid);
-    const top = new THREE.Mesh(boardG, woodMat); top.position.set(L / 2, 0.03, 0); top.castShadow = top.receiveShadow = true; this.lid.add(top);
-    [0.5, 1.3, 2.05].forEach((u) => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, W + 0.16), darkWoodMat); b.position.set(u, 0.085, 0); b.castShadow = true; this.lid.add(b); });
-    const blk = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.2), darkWoodMat); blk.position.set(L - 0.04, 0.12, 0); this.lid.add(blk);
-    const nb = new THREE.Mesh(new THREE.BoxGeometry(0.24, h0 + 0.12, W * 0.82), darkWoodMat); nb.position.set(-0.02, 0.06 + h0 / 2, 0); nb.castShadow = true; this.group.add(nb);
-    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.09, 0.42, 14), darkWoodMat); noz.rotation.z = Math.PI / 2; noz.position.set(-0.3, 0.06 + h0 / 2, 0); this.group.add(noz);
-    const ring = (this.NU + 1) * (this.NV + 1), n = ring + 1, uv = new Float32Array(n * 2), idx = [];
+    this.lid.add(timber(boards(-0.07, L + 0.07, W + 0.12, 3, 0.06, 0.03), [0.5, 1.3, 2.05].map((u) => beam(V3(u, 0.085, -W / 2 - 0.08), V3(u, 0.085, W / 2 + 0.08), 0.08, 0.05, { color: DARK })), beam(V3(L - 0.04, 0.12, -0.1), V3(L - 0.04, 0.12, 0.1), 0.16, 0.12, { color: DARK })));
+    const ring = (this.NU + 1) * (this.NV + 1), n = ring + 1 + this.NV + 1, uv = new Float32Array(n * 2), idx = [];
     for (let i = 0; i <= this.NU; i++) for (let j = 0; j <= this.NV; j++) { const k = i * (this.NV + 1) + j; uv[k * 2] = i / this.NU; uv[k * 2 + 1] = j / this.NV; }
     for (let i = 0; i < this.NU; i++) for (let j = 0; j < this.NV; j++) { const a = i * (this.NV + 1) + j, b = a + 1, c = a + this.NV + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
-    for (let j = 0; j < this.NV; j++) { const a = this.NU * (this.NV + 1) + j; idx.push(a, ring, a + 1); }
+    for (let j = 0; j < this.NV; j++) { const a = ring + 1 + j; idx.push(a, ring, a + 1); }
+    uv.set([0.5, 0.5], ring * 2); for (let j = 0; j <= this.NV; j++) { const a = j / this.NV * TAU; uv.set([0.5 + 0.13 * Math.cos(a), 0.5 + 0.22 * Math.sin(a)], (ring + 1 + j) * 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, leatherMat); this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.group.add(this.mesh);
     this.setGap(REST_GAP);
@@ -866,6 +689,7 @@ class WedgeBellows {
         const wr = (1 - k) * 0.014 * Math.sin(u * 46 + s * 4) * Math.abs(c);
         const y = cy + hh * Math.sign(s) * Math.pow(Math.abs(s), 0.45), z = (hw + wr) * Math.sign(c) * Math.pow(Math.abs(c), 0.45);
         pos.setXYZ(i * (this.NV + 1) + j, u * (L - 0.02), y, z);
+        if (i === this.NU) pos.setXYZ((this.NU + 1) * (this.NV + 1) + 1 + j, u * (L - 0.02), y, z);
       }
       cyEnd = cy;
     }
@@ -878,23 +702,12 @@ class WedgeBellows {
   }
 }
 
-// a closed, hollow pipe along a curve (so the cutaway shows its bore)
-function hollowTube(curve, rOut, rIn, segs = 40, rad = 14) {
-  const outer = new THREE.TubeGeometry(curve, segs, rOut, rad, false), inner = new THREE.TubeGeometry(curve, segs, rIn, rad, false);
-  const ix = inner.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
-  const nn = inner.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, -nn.getX(i), -nn.getY(i), -nn.getZ(i));
-  const cap = (t, dir) => {
-    const g = new THREE.RingGeometry(rIn, rOut, rad); const T = curve.getTangentAt(t).multiplyScalar(dir);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 0, 1), T)); const P = curve.getPointAt(t); g.translate(P.x, P.y, P.z); return g;
-  };
-  return mergeGeometries([outer, inner, cap(0, -1), cap(1, 1)]);
-}
 const pipeMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#9a7656'), roughness: 0.9 }), {
-  key: 'pipe', planes: PIPE_PLANES, uniforms: { uDetail: { value: clayDetail } }, ...WN_V, fPars: TRIPLANAR_GLSL,
-  color: 'diffuseColor.rgb *= mix(0.72, 1.15, triD(vWPos, vWN, 3.0));',
+  ...TRIPLANAR(clayDetail), key: 'pipe', planes: PIPE_PLANES, color: 'diffuseColor.rgb *= mix(0.72, 1.15, triD(vWPos, vWN, 3.0));',
   cap: 'diffuseColor.rgb = vec3(0.5, 0.36, 0.26) * (0.8 + 0.4 * bNoise(capP * 60.0));',
 });
 
+// one side's bellows and beam. update(dt, drive) sets the pose: `drive` is the wheel's angle, or the tilt of the hand-worked beam
 class Station {
   constructor(s, water) {
     this.s = s; this.water = water; this.phi = 0; this.blast = 0;
@@ -904,18 +717,22 @@ class Station {
     const bench = new THREE.Mesh(bg, benchMat); bench.position.set(5.625, (BENCH_TOP - 0.1) / 2, 0); bench.castShadow = bench.receiveShadow = true; this.root.add(bench);
     this.bel = [0.75, -0.75].map((zz) => { const b = new WedgeBellows(this.root); b.group.position.set(BEL.x0, BENCH_TOP, zz); b.zz = zz; return b; });
     // posts and the rocking beam
-    const postG = new THREE.BoxGeometry(0.16, PIV.y - BENCH_TOP + 0.2, 0.16);
-    [-0.17, 0.17].forEach((dx) => { const p = new THREE.Mesh(postG, darkWoodMat); p.position.set(PIV.x + dx, (PIV.y + BENCH_TOP) / 2 + 0.1, 0); p.castShadow = true; this.root.add(p); });
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.2), darkWoodMat); cap.position.set(PIV.x, PIV.y + 0.3, 0); this.root.add(cap);
+    const posts = [-0.17, 0.17].map((dx) => beam(V3(PIV.x + dx, BENCH_TOP - 0.1, 0), V3(PIV.x + dx, PIV.y + 0.3, 0), 0.16, 0.16, { color: DARK }));
+    this.root.add(timber(posts, beam(V3(PIV.x - 0.28, PIV.y + 0.35, 0), V3(PIV.x + 0.28, PIV.y + 0.35, 0), 0.2, 0.1, { color: DARK })));
     this.beam = new THREE.Group(); this.beam.position.set(PIV.x, PIV.y, 0); this.root.add(this.beam);
-    const bm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 2.8), woodMat); bm.position.z = -0.4; bm.castShadow = true; this.beam.add(bm);
+    const arms = [beam(V3(0, 0, -1.82), V3(0, 0, water ? 1 : 1.82), 0.15, 0.2)];
     const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.56, 10), ironMat); pin.rotation.z = Math.PI / 2; this.beam.add(pin);
-    if (!water) {   // a handle for the crew on the hand-worked side
-      const h = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 1.9, 8), woodMat); h.rotation.z = Math.PI / 2; h.position.set(0.95, 0, -1.72); h.castShadow = true; this.beam.add(h);
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 8), woodMat); grip.rotation.x = Math.PI / 2; grip.position.set(1.85, 0, -1.72); this.beam.add(grip);
+    if (!water) {   // a bar across each end of the beam, with ropes for the crew to pull in turn
+      arms.push(...[-1, 1].map((e) => log(V3(-0.1, 0, e * 1.72), V3(1.75, 0, e * 1.72), 0.045, 0.04)));
+      this.pulls = [-1, 1].map((e) => {
+        const g = new THREE.Group(); g.userData.z = e * 1.72; this.root.add(g);
+        for (const x of [0.95, 1.6]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 1.3, 6), ropeMat); r.position.set(x, -0.65, 0); r.castShadow = true; g.add(r); }
+        g.add(timber(log(V3(0.78, -1.3, 0), V3(1.77, -1.3, 0), 0.024, 0.022, { seg: 8 }))); return g;
+      });
     }
-    const rodG = new THREE.CylinderGeometry(0.035, 0.035, 1, 8);
-    this.rods = this.bel.map(() => { const r = new THREE.Mesh(rodG, darkWoodMat); r.castShadow = true; this.root.add(r); return r; });
+    this.beam.add(timber(arms));
+    const rodG = log(V3(0, -0.5, 0), V3(0, 0.5, 0), 0.036, 0.034, { seg: 8, rows: 1, color: DARK });
+    this.rods = this.bel.map(() => { const r = new THREE.Mesh(rodG, timberMat); r.castShadow = true; this.root.add(r); return r; });
     // clay pipes from each nozzle up to its tuyere
     this.bel.forEach((b) => {
       const zz = b.zz, curve = new THREE.CatmullRomCurve3([V3(3.92, 1.03, zz), V3(3.66, 1.08, zz), V3(3.4, 1.42, zz), V3(3.17, 1.67, zz), V3(2.97, 1.722, zz)], false, 'centripetal');
@@ -925,29 +742,26 @@ class Station {
     });
     if (water) {
       this.crank = new THREE.Group(); this.crank.position.set(AX.x0, AX.y, AX.z); this.root.add(this.crank);
-      const disk = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.12, 22), darkWoodMat); disk.rotation.z = Math.PI / 2; disk.castShadow = true; this.crank.add(disk);
+      this.crank.add(timber(log(V3(-0.06, 0, 0), V3(0.06, 0, 0), 0.44, 0.44, { seg: 26, rows: 1, rough: 0.01, color: DARK })));
       const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.26, 10), ironMat); cp.rotation.z = Math.PI / 2; cp.position.set(-0.1, 0, AX.rc); this.crank.add(cp);
-      this.conrod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 8), woodMat); this.conrod.castShadow = true; this.root.add(this.conrod);
+      this.conrod = new THREE.Mesh(log(V3(0, -0.5, 0), V3(0, 0.5, 0), 0.05, 0.05, { seg: 9, rows: 1 }), timberMat); this.conrod.castShadow = true; this.root.add(this.conrod);
     }
-    this.update(0, 0, 0);
+    this.update(0, 0);
   }
-  update(t, dt, theta, active = true) {
-    const amp = active ? 1 : 0; this.act = this.act === undefined ? amp : this.act + (amp - this.act) * Math.min(1, dt * 2);
-    let phi;
+  update(dt, drive) {
+    let phi = drive;
     if (this.water) {
-      const pin = V3(AX.x0 - 0.1, AX.y - AX.rc * Math.sin(theta), AX.z + AX.rc * Math.cos(theta));
+      const pin = V3(AX.x0 - 0.1, AX.y - AX.rc * Math.sin(drive), AX.z + AX.rc * Math.cos(drive));
       phi = 0;
       for (let it = 0; it < 4; it++) {
         const ez = -1.6 * Math.cos(phi), dx = PIV.x - pin.x, dz = ez - pin.z, dy = Math.sqrt(Math.max(CR_L * CR_L - dx * dx - dz * dz, 0));
         phi = Math.asin(clamp((pin.y + dy - PIV.y) / 1.6, -1, 1));
       }
-      this.crank.rotation.x = theta;
+      this.crank.rotation.x = drive;
       const end = V3(PIV.x, PIV.y + 1.6 * Math.sin(phi), -1.6 * Math.cos(phi));
       this.conrod.position.copy(pin).add(end).multiplyScalar(0.5); this.conrod.scale.y = pin.distanceTo(end);
       this.conrod.quaternion.setFromUnitVectors(V3(0, 1, 0), end.clone().sub(pin).normalize());
-    } else {
-      phi = 0.2 * Math.sin(TAU * t / 2.7) * this.act;
-    }
+    } else this.pulls.forEach((g) => { const z = g.userData.z; g.position.set(PIV.x, PIV.y - z * Math.sin(phi), z * Math.cos(phi)); });
     this.phi = phi; this.beam.rotation.x = phi;
     this.blast = 0;
     this.bel.forEach((b, i) => {
@@ -959,68 +773,81 @@ class Station {
     });
   }
 }
+const ropeMat = new THREE.MeshStandardMaterial({ color: C('#8a7450'), roughness: 1 });
 const AX = { x0: PIV.x + 0.5, y: WHEEL.y, z: -1.6, rc: 0.32 };
 const CR_L = Math.hypot(PIV.y - AX.y, PIV.x - (AX.x0 - 0.1), 1.6 - 1.6 + AX.rc);
 const stations = [new Station(1, true), new Station(-1, false)];
 
 /* ---- the waterwheel, its axle and bearings ---- */
+const BEARINGS = [AX.x0 + 0.67, WHEEL.x - 3.28, WHEEL.x + 2.25];
 const wheel = (() => {
-  const grp = new THREE.Group(); grp.position.set(WHEEL.x, WHEEL.y, WHEEL.z); scene.add(grp);
-  const spin = new THREE.Group(); grp.add(spin);
-  const { R, w } = WHEEL, parts = [];
-  const hub = new THREE.CylinderGeometry(0.3, 0.3, w + 0.12, 14); hub.rotateZ(Math.PI / 2); parts.push(hub);
-  [-1, 1].forEach((sd) => {
-    const rim = new THREE.TorusGeometry(R - 0.12, 0.055, 6, 56); rim.rotateY(Math.PI / 2); rim.translate(sd * w * 0.42, 0, 0); parts.push(rim);
-    for (let k = 0; k < 8; k++) {
-      const a = k / 8 * TAU + (sd > 0 ? 0 : TAU / 16), sp = new THREE.BoxGeometry(0.07, R - 0.3, 0.1); sp.translate(0, (R - 0.3) / 2 + 0.2, 0); sp.rotateX(a); sp.translate(sd * w * 0.42, 0, 0); parts.push(sp);
-    }
-  });
-  for (let k = 0; k < 18; k++) { const a = k / 18 * TAU, pd = new THREE.BoxGeometry(w, 0.52, 0.05); pd.translate(0, R - 0.24, 0); pd.rotateX(a); parts.push(pd); }
-  const m = new THREE.Mesh(mergeGeometries(parts), woodMat); m.castShadow = m.receiveShadow = true; spin.add(m);
-  // axle to the crank, resting in bearings on posts
-  const x0 = AX.x0 - 0.1, x1 = WHEEL.x + 2.5, ax = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, x1 - x0, 12), darkWoodMat);
-  ax.rotation.z = Math.PI / 2; ax.position.set((x0 + x1) / 2, AX.y, AX.z); ax.castShadow = true; scene.add(ax);
-  [AX.x0 + 1.3, WHEEL.x + 2.25].forEach((x) => {
-    const gy = groundH(x, AX.z), h = AX.y - gy;
-    [-0.22, 0.22].forEach((dz) => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, h + 0.25, 0.16), darkWoodMat); p.position.set(x, gy + (h + 0.25) / 2 - 0.1, AX.z + dz); p.castShadow = true; scene.add(p); });
-    const blk = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.6), darkWoodMat); blk.position.set(x, AX.y - 0.17, AX.z); scene.add(blk);
+  const spin = new THREE.Group(); spin.position.set(WHEEL.x, WHEEL.y, WHEEL.z); scene.add(spin);
+  const { R, w } = WHEEL, b = new Batch(), P = (r, a, x) => V3(x, Math.cos(a) * r, Math.sin(a) * r), X = V3(1, 0, 0);
+  // the axle turns with the wheel, from the crank to the far bank
+  b.add(log(V3(AX.x0 - 0.04 - WHEEL.x, 0, 0), V3(2.5, 0, 0), 0.125, 0.135, { seg: 14, rows: 14, rough: 0.04, color: DARK }), log(V3(-w / 2 - 0.06, 0, 0), V3(w / 2 + 0.06, 0, 0), 0.3, 0.3, { seg: 16, rough: 0.02, color: WET }));
+  for (const s of [-1, 1]) {
+    const x = s * w * 0.42;
+    for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, d = Math.PI / 14 * 1.02, r = (R - 0.13) / Math.cos(d); b.add(beam(P(r, a - d, x), P(r, a + d, x), 0.15, 0.08, { up: X, color: WET })); }
+    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + (s > 0 ? 0 : TAU / 16); b.add(beam(P(0.2, a, x), P(R - 0.1, a, x), 0.11, 0.07, { up: X, color: WET })); }
+  }
+  for (let k = 0; k < 18; k++) { const a = k / 18 * TAU; for (const r of [R - 0.37, R - 0.1]) b.add(beam(P(r, a, -w / 2), P(r, a, w / 2), 0.26, 0.045, { up: P(1, a + Math.PI / 2, 0), color: WET })); }
+  spin.add(b.mesh(timberMat));
+  BEARINGS.forEach((x) => {
+    const gy = groundH(x, AX.z);
+    for (const dz of [-0.24, 0.24]) frames.add(beam(V3(x, gy - 0.3, AX.z + dz), V3(x, AX.y + 0.14, AX.z + dz), 0.16, 0.16, { color: DARK }));
+    frames.add(beam(V3(x, AX.y - 0.2, AX.z - 0.33), V3(x, AX.y - 0.2, AX.z + 0.33), 0.24, 0.14, { color: DARK }));
   });
   return spin;
 })();
 
+/* ---- a stile over the axle, so the stream side isn't cut in two ---- */
+const STILE = { x: 9.2, half: 0.55, deck: 1.36, rise: 0.272, run: 0.3, top: 0.42 };
+const stileH = (x, z) => { const d = Math.abs(z - AX.z); return Math.abs(x - STILE.x) > STILE.half || d > STILE.top + 4 * STILE.run ? -1 : STILE.deck - Math.ceil(Math.max(d - STILE.top, 0) / STILE.run) * STILE.rise; };
+(() => {
+  const { x, half, deck, rise, run, top } = STILE;
+  for (const e of [-1, 1]) {
+    for (const s of [-1, 1]) {
+      const sx = x + s * (half - 0.1), zf = AX.z + e * (top + 4 * run + 0.12);
+      frames.add(beam(V3(sx, groundH(sx, zf) - 0.12, zf), V3(sx, deck - 0.17, AX.z + e * (top - 0.02)), 0.07, 0.2, { color: DARK }));
+      frames.add(log(V3(sx, groundH(sx, AX.z) - 0.2, AX.z + e * (top - 0.06)), V3(sx, deck - 0.05, AX.z + e * (top - 0.06)), 0.06, 0.055, { color: DARK }));
+    }
+    for (let k = 1; k <= 4; k++) { const z = AX.z + e * (top + (k - 0.5) * run), y = deck - k * rise - 0.03; frames.add(beam(V3(x - half, y, z), V3(x + half, y, z), run - 0.02, 0.06)); }
+  }
+  frames.add([-0.28, 0, 0.28].map((dz) => beam(V3(x - half, deck - 0.03, AX.z + dz), V3(x + half, deck - 0.03, AX.z + dz), 0.27, 0.06)));
+})();
+
+/* ---- the height to stand on, anywhere on the site ---- */
+// the platform's surface, from its profile (radius along x -> height)
+const PLINTH_T = [[0, 0.5], [3.3, 0.5], [3.62, 0.488], [3.85, 0.43], [3.97, 0.26], [4.0, 0.0]];
+function floorH(x, z) {
+  const e = Math.hypot(x / 4.0, z / 4.66); let h = groundH(x, z);
+  if (e < 1) h = Math.max(h, piecewise(PLINTH_T, e * 4.0));
+  if (z < -0.9 && z > -17.2 && Math.abs(x) < 6.2) h = Math.max(h, earthH(x, z));
+  return Math.max(h, stileH(x, z));
+}
+
 /* =====================================================================
    The workshop around the furnace
    ===================================================================== */
-const moundH = (table) => (r) => piecewise(table, r);
-function mound(table, segs, color, mat) {
-  const prof = table.map(([r, y]) => [r, y]); prof.push([table[table.length - 1][0], -0.1], [0, -0.1]);
-  const g = latheSolid(prof, segs); const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.1 * fbm3(x * 0.9, y * 1.5, z * 0.9, 3); p.setXYZ(i, x * d, y, z * d); }
-  g.computeVertexNormals();
-  const m = new THREE.Mesh(g, mat || new THREE.MeshStandardMaterial({ color, roughness: 1, map: groundDetail }));
-  m.receiveShadow = true; return m;
+const gyAt = (s) => groundH(s.x, s.z);
+// a heap: a mound of packed pieces from a [radius, height] table, with loose ones strewn over it
+function heap(s, table, color, { n, g, mat, size, sy = 0.8, colorFn, rim = 0, squash = 1 }) {
+  const y = gyAt(s), rMax = table[table.length - 1][0], h = heapH(table);
+  const m = mound(table, 40, patchMat(new THREE.MeshStandardMaterial({ color: C(color), roughness: 0.9 }), PACKED((size[0] + size[1]) * 0.6)));
+  m.position.set(s.x, y, s.z); m.scale.z = squash; m.castShadow = true; scene.add(m);
+  const loose = scatterOn(new THREE.InstancedMesh(g, mat, n), n, (r) => (r > rMax ? 0 : h(r)), rMax + rim, size[0], size[1], sy, colorFn, V3(s.x, y, s.z), squash);
+  loose.castShadow = false; scene.add(loose);       // the mound's shadow is enough
 }
-function scatterOn(mesh, n, hFn, rMax, sMin, sMax, sy, colorFn, center, squash = 1) {
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    const a = rand() * TAU, r = rMax * Math.sqrt(rand()), x = Math.cos(a) * r, z = Math.sin(a) * r * squash;
-    const s = rr(sMin, sMax); q.random();
-    m4.compose(V3(center.x + x, center.y + hFn(r) - s * 0.25, center.z + z), q, V3(s, s * sy, s * (0.8 + rand() * 0.4)));
-    mesh.setMatrixAt(i, m4); mesh.setColorAt(i, colorFn(c));
-  }
-  mesh.castShadow = true; mesh.receiveShadow = true; return mesh;
-}
-const pieceGeo = (() => { let g = new THREE.BoxGeometry(1, 1, 1, 2, 2, 2); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g); jitter(g, 0.12, 3.1); g.scale(0.5, 0.38, 1.1); return g; })();
+const pieceGeo = charcoalGeo();
 const charcoalMat = new THREE.MeshStandardMaterial({ color: C('#ffffff'), roughness: 0.5, metalness: 0.35, flatShading: true });
 const charColor = (c) => c.setRGB(0.012, 0.012, 0.011).lerp(C('#2a2824'), rand() * 0.9);
-const oreGeo = makeLumpGeo(0, 0.35, 5), oreMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05, flatShading: true });
-const oreColor = (c) => c.set('#5e2618').lerp(C(rand() < 0.5 ? '#7e3c22' : '#2e1a14'), rand());
+const oreGeo = lump(0, 0.35, 5), oreMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05, flatShading: true });
+const oreColor = (c) => c.set('#5a2c1f').lerp(C(rand() < 0.5 ? '#74432e' : '#2e1d18'), rand());
 const limeColor = (c) => c.set('#b9b4aa').lerp(C(rand() < 0.5 ? '#d9d5cc' : '#8f8a80'), rand());
-const gyAt = (s) => groundH(s.x, s.z);
 
 /* baskets of bamboo, carried in pairs on shoulder poles */
-const basketGeo = new THREE.LatheGeometry([[0.001, 0], [0.17, 0], [0.19, 0.03], [0.23, 0.17], [0.25, 0.31], [0.255, 0.33]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
-const basketMat = new THREE.MeshStandardMaterial({ map: wickerTex, roughness: 0.9, side: THREE.DoubleSide }); wickerTex.repeat.set(6, 2);
+const basketGeo = new THREE.LatheGeometry([[0.001, 0.004], [0.17, 0.004], [0.19, 0.03], [0.23, 0.17], [0.25, 0.31], [0.255, 0.33]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+const basketMat = new THREE.MeshStandardMaterial({ map: wickerTex, bumpMap: wickerTex, bumpScale: 2, roughness: 0.9, side: THREE.DoubleSide }); wickerTex.repeat.set(6, 2);
 const rimMat = new THREE.MeshStandardMaterial({ color: C('#7a6238'), roughness: 0.9 });
 function makeBasket(fill) {
   const g = new THREE.Group();
@@ -1034,100 +861,64 @@ function makeBasket(fill) {
   }
   return g;
 }
-function placeLoad(x, z, yaw, fills, y) {
-  const grp = new THREE.Group(); grp.position.set(x, y ?? groundH(x, z), z); grp.rotation.y = yaw; scene.add(grp);
+function placeLoad(x, z, yaw, fills) {
+  const grp = new THREE.Group(); grp.position.set(x, floorH(x, z) + 0.01, z); grp.rotation.y = yaw; scene.add(grp);
   fills.forEach((f, i) => { const b = makeBasket(f); b.position.x = (i - 0.5) * 1.5; grp.add(b); });
-  if (fills.length === 2) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 1.85, 8), woodMat); pole.rotation.z = Math.PI / 2 + 0.06; pole.position.set(0, 0.42, 0.02); pole.castShadow = true; grp.add(pole); }
-  return grp;
+  if (fills.length === 2) grp.add(timber(log(V3(-0.92, 0.38, 0.02), V3(0.92, 0.46, 0.02), 0.028, 0.024, { seg: 8 })));
 }
-placeLoad(-0.62, -5.6, 0.06, ['ore', 'ore'], rampY(-5.6) + 0.03);
-placeLoad(0.5, -9.7, -0.05, ['char', 'char'], rampY(-9.7) + 0.03);
-placeLoad(2.6, -14.4, 1.2, ['lime', 'ore']);
-placeLoad(-2.6, -15.0, -0.8, ['char', null]);
-placeLoad(5.3, -4.3, 0.6, ['ore', 'char']);
-placeLoad(-5.4, -4.6, -0.4, ['char', 'char']);
+placeLoad(-0.55, -5.6, 0.06, ['ore', 'ore']); placeLoad(0.5, -9.7, -0.05, ['char', 'char']);
+placeLoad(3.95, -10.9, Math.PI / 2 + 0.05, ['lime', 'ore']); placeLoad(-3.4, -16.6, -0.7, ['char', null]); placeLoad(-6.9, -4.35, -0.2, ['char', 'char']);
 // the basket that gets tipped into the throat while charging
 const tipBasket = makeBasket('char'); scene.add(tipBasket);
 const TIPB = { p: V3(0.45, rampY(-2.7) + 0.02, -2.75), yaw: 0.35 };
-tipBasket.position.copy(TIPB.p); tipBasket.rotation.y = TIPB.yaw;
 
-/* ore yard: raw hematite, stone anvils, a sieve and the broken ore */
+/* ore yard: raw hematite, anvil stones, a sieve, the fines, and the broken ore ready to charge */
 (() => {
-  const s = SITES.ore, gy = gyAt(s), tbl = [[0, 0.95], [0.6, 0.85], [1.2, 0.55], [1.7, 0.2], [1.95, 0.02]];
-  const m = mound(tbl, 40, C('#4a2216')); m.position.set(s.x, gy, s.z); m.scale.set(1, 1, 0.85); scene.add(m);
-  const inst = new THREE.InstancedMesh(oreGeo, oreMat, 520);
-  scatterOn(inst, 520, (r) => moundH(tbl)(r), 1.85, 0.08, 0.2, 0.8, oreColor, V3(s.x, gy, s.z), 0.85); scene.add(inst);
-  // broken, sieved ore ready for the furnace
-  const b = { x: s.x - 2.3, z: s.z - 1.9 }, by = gyAt(b), t2 = [[0, 0.5], [0.5, 0.42], [0.9, 0.22], [1.25, 0.02]];
-  const m2 = mound(t2, 36, C('#3e1c12')); m2.position.set(b.x, by, b.z); scene.add(m2);
-  const small = new THREE.InstancedMesh(oreGeo, oreMat, 900);
-  scatterOn(small, 900, (r) => moundH(t2)(r), 1.2, 0.025, 0.045, 0.8, oreColor, V3(b.x, by, b.z)); scene.add(small);
-  // fines sifted out
-  const f = { x: s.x + 1.6, z: s.z + 2.2 }, m3 = mound([[0, 0.18], [0.4, 0.12], [0.7, 0.02]], 28, C('#5a2a1c')); m3.position.set(f.x, gyAt(f), f.z); scene.add(m3);
-  // anvil stones with hammer stones
+  const ore = { g: oreGeo, mat: oreMat, colorFn: oreColor };
+  heap(SITES.ore, [[0, 0.95], [0.6, 0.85], [1.2, 0.55], [1.7, 0.2], [1.95, 0]], '#4e2417', { ...ore, n: 620, size: [0.08, 0.19], rim: 0.12, squash: 0.85 });
+  heap(SITES.fine, [[0, 0.52], [0.5, 0.43], [0.9, 0.22], [1.25, 0]], '#56281a', { ...ore, n: 1100, size: [0.025, 0.05], rim: 0.06 });
+  heap(SITES.dust, [[0, 0.2], [0.4, 0.13], [0.7, 0]], '#5f2e1f', { ...ore, n: 260, size: [0.01, 0.022] });
   const stoneMat = new THREE.MeshStandardMaterial({ color: C('#6e6860'), roughness: 0.9, flatShading: true });
-  [[-1.4, 2.0, 0.3], [-0.1, 2.5, -0.4], [1.1, 1.5, 1.0]].forEach(([dx, dz, rot], i) => {
-    const x = s.x + dx, z = s.z + dz, y = groundH(x, z);
-    const slab = new THREE.Mesh(makeLumpGeo(2, 0.14, 12 + i, [1, 0.38, 0.85]), stoneMat); slab.scale.setScalar(0.42); slab.position.set(x, y + 0.04, z); slab.rotation.y = rot; slab.castShadow = slab.receiveShadow = true; scene.add(slab);
-    const hs = new THREE.Mesh(makeLumpGeo(2, 0.12, 20 + i), stoneMat); hs.scale.set(0.1, 0.085, 0.12); hs.position.set(x + 0.15, y + 0.22, z - 0.06); hs.castShadow = true; scene.add(hs);
-    const bits = new THREE.InstancedMesh(oreGeo, oreMat, 40);
-    scatterOn(bits, 40, () => 0.18, 0.28, 0.012, 0.025, 0.8, oreColor, V3(x, y, z)); scene.add(bits);
+  ANVILS.forEach(({ x, z }, i) => {
+    const y = groundH(x, z);
+    const slab = new THREE.Mesh(lump(2, 0.14, 12 + i, [1, 0.38, 0.85]), stoneMat); slab.scale.setScalar(0.42); slab.position.set(x, y + 0.06, z); slab.rotation.y = [0.3, -0.4, 1][i]; slab.castShadow = slab.receiveShadow = true; scene.add(slab);
+    const hs = new THREE.Mesh(lump(2, 0.12, 20 + i), stoneMat); hs.scale.set(0.1, 0.085, 0.12); hs.position.set(x + 0.15, y + 0.27, z - 0.06); hs.castShadow = true; scene.add(hs);
+    scene.add(scatterOn(new THREE.InstancedMesh(oreGeo, oreMat, 40), 40, () => 0.21, 0.26, 0.012, 0.025, 0.8, oreColor, V3(x - 0.06, y, z + 0.03)));
+    const chips = scatterOn(new THREE.InstancedMesh(oreGeo, oreMat, 110), 110, () => 0, 0.95, 0.012, 0.03, 0.8, oreColor, V3(x, y, z)); chips.castShadow = false; scene.add(chips);
   });
-  // a round bamboo sieve
-  const sv = { x: s.x + 2.3, z: s.z + 1.2 }, sy = gyAt(sv);
-  const sieve = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 32), new THREE.MeshStandardMaterial({ map: wickerTex, roughness: 0.9 }));
-  sieve.position.set(sv.x, sy + 0.09, sv.z); sieve.rotation.set(0.25, 0, 0.1); sieve.castShadow = true; scene.add(sieve);
-  const sr = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.03, 8, 32), rimMat); sr.rotation.set(Math.PI / 2 + 0.25, 0, 0.1); sr.position.copy(sieve.position); scene.add(sr);
+  // a round bamboo sieve propped on a stone
+  const sv = SITES.sieve, sy = gyAt(sv), g = new THREE.Group(); g.position.set(sv.x, sy + 0.12, sv.z); g.rotation.set(0.25, 0, 0.1); scene.add(g);
+  const net = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.02, 32), new THREE.MeshStandardMaterial({ map: wickerTex, roughness: 0.9 })); net.castShadow = true;
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.03, 8, 32), rimMat); hoop.rotation.x = Math.PI / 2; hoop.position.y = 0.025; hoop.castShadow = true; g.add(net, hoop);
+  const prop = new THREE.Mesh(lump(1, 0.2, 31), stoneMat); prop.scale.setScalar(0.12); prop.position.set(sv.x, sy + 0.05, sv.z - 0.3); scene.add(prop);
+  g.add(scatterOn(new THREE.InstancedMesh(oreGeo, oreMat, 60), 60, () => 0.02, 0.33, 0.018, 0.036, 0.8, oreColor, V3()));
 })();
 
 /* limestone, the flux */
-(() => {
-  const s = SITES.lime, gy = gyAt(s), tbl = [[0, 0.6], [0.5, 0.52], [1.0, 0.28], [1.3, 0.02]];
-  const m = mound(tbl, 36, C('#9c968c')); m.position.set(s.x, gy, s.z); scene.add(m);
-  const inst = new THREE.InstancedMesh(oreGeo, new THREE.MeshStandardMaterial({ roughness: 0.75, flatShading: true }), 380);
-  scatterOn(inst, 380, (r) => moundH(tbl)(r), 1.25, 0.05, 0.13, 0.85, limeColor, V3(s.x, gy, s.z)); scene.add(inst);
-})();
+heap(SITES.lime, [[0, 0.6], [0.5, 0.52], [1.0, 0.28], [1.3, 0]], '#a39d92', { n: 460, g: oreGeo, mat: new THREE.MeshStandardMaterial({ roughness: 0.75, flatShading: true }), size: [0.05, 0.13], sy: 0.85, colorFn: limeColor, rim: 0.08 });
 
 /* charcoal store under a tiled roof */
 (() => {
-  const s = SITES.shed, gy = gyAt(s), tbl = [[0, 1.25], [0.8, 1.12], [1.5, 0.75], [2.1, 0.25], [2.35, 0.02]];
-  const m = mound(tbl, 44, C('#141211')); m.position.set(s.x, gy, s.z); m.scale.set(1.15, 1, 0.85); scene.add(m);
-  const inst = new THREE.InstancedMesh(pieceGeo, charcoalMat, 1300);
-  scatterOn(inst, 1300, (r) => moundH(tbl)(r), 2.2, 0.08, 0.16, 1, charColor, V3(s.x, gy, s.z), 0.85);
-  for (let i = 0; i < 1300; i++) { const m4 = new THREE.Matrix4(); inst.getMatrixAt(i, m4); const P = V3().setFromMatrixPosition(m4); P.x = s.x + (P.x - s.x) * 1.15; m4.setPosition(P); inst.setMatrixAt(i, m4); }
-  scene.add(inst);
-  const postG = new THREE.CylinderGeometry(0.1, 0.12, 3.3, 8), baseG = new THREE.CylinderGeometry(0.2, 0.24, 0.16, 8), stone = new THREE.MeshStandardMaterial({ color: C('#7d766c'), roughness: 0.9 });
-  for (const dx of [-3.0, 0, 3.0]) for (const dz of [-2.2, 2.2]) {
-    const x = s.x + dx, z = s.z + dz, y = groundH(x, z);
-    const p = new THREE.Mesh(postG, darkWoodMat); p.position.set(x, y + 1.65 + 0.08, z); p.castShadow = true; scene.add(p);
-    const b = new THREE.Mesh(baseG, stone); b.position.set(x, y + 0.06, z); scene.add(b);
+  const s = SITES.shed, gy = gyAt(s), top = gy + 3.35;
+  heap(s, [[0, 1.25], [0.85, 1.12], [1.6, 0.75], [2.2, 0.25], [2.5, 0]], '#121110', { n: 1500, g: pieceGeo, mat: charcoalMat, size: [0.08, 0.16], sy: 1, colorFn: charColor, rim: 0.1, squash: 0.78 });
+  const baseG = new THREE.CylinderGeometry(0.2, 0.24, 0.16, 8), stone = new THREE.MeshStandardMaterial({ color: C('#7d766c'), roughness: 0.9 });
+  for (const dx of [-3, 0, 3]) {
+    for (const dz of [-2.2, 2.2]) { const x = s.x + dx, z = s.z + dz, y = groundH(x, z), b = new THREE.Mesh(baseG, stone); b.position.set(x, y + 0.06, z); scene.add(b); frames.add(log(V3(x, y + 0.12, z), V3(x, top, z), 0.12, 0.1, { color: DARK })); }
+    // a tie beam across each pair of posts, with a king post up to the ridge
+    frames.add(beam(V3(s.x + dx, top - 0.1, s.z - 2.35), V3(s.x + dx, top - 0.1, s.z + 2.35), 0.16, 0.2, { color: DARK }), beam(V3(s.x + dx * 0.27, top, s.z), V3(s.x + dx * 0.27, top + 1.62, s.z), 0.12, 0.12, { color: DARK }));
   }
-  const beamG = new THREE.BoxGeometry(6.6, 0.18, 0.2);
-  [-2.2, 2.2].forEach((dz) => { const b = new THREE.Mesh(beamG, darkWoodMat); b.position.set(s.x, gy + 3.35, s.z + dz); b.castShadow = true; scene.add(b); });
-  const roof = hipRoof(7.8, 6.2, 1.75); roof.position.set(s.x, gy + 3.42, s.z); scene.add(roof);
+  for (const dz of [-2.2, 2.2]) frames.add(beam(V3(s.x - 3.3, top + 0.09, s.z + dz), V3(s.x + 3.3, top + 0.09, s.z + dz), 0.2, 0.18, { color: DARK }));
+  // rafters under the tiles
+  for (let i = 0; i <= 12; i++) { const u = i / 6 - 1, rx = s.x + clamp(u * 3.8, -0.8, 0.8); for (const e of [-1, 1]) frames.add(log(V3(s.x + u * 3.75, top + 0.05, s.z + e * 2.98), V3(rx, top + 1.68, s.z + e * 0.08), 0.045, 0.04, { seg: 6, rows: 1, color: DARK })); }
+  const roof = hipRoof(7.8, 6.2, 1.75); roof.position.set(s.x, top + 0.07, s.z); scene.add(roof);
 })();
 
 /* =====================================================================
    The casting bed: a runner from the tap hole feeds rows of open molds
    ===================================================================== */
-function ribbon(points, width, lift, nSeg) {
-  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal'), pos = [], uvs = [], idx = [], up = V3(0, 1, 0), side = V3(), T = V3(), P = V3();
-  for (let i = 0; i <= nSeg; i++) {
-    const t = i / nSeg; curve.getPointAt(t, P); curve.getTangentAt(t, T); side.crossVectors(T, up).normalize();
-    const w = width(t);
-    for (let j = 0; j < 3; j++) { const o = (j - 1) * w * 0.5; pos.push(P.x + side.x * o, P.y + lift + (j === 1 ? 0.008 : 0), P.z + side.z * o); uvs.push(t, j / 2); }
-    if (i < nSeg) { const b = i * 3; idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 4, b + 1, b + 4, b + 2, b + 2, b + 4, b + 5); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aFlow', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
-  if (g.attributes.normal.getY(0) < 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t2 = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t2; } g.computeVertexNormals(); }
-  return g;
-}
-// the platform's surface, from its profile (radius along x -> height)
-const PLINTH_T = [[0, 0.5], [3.3, 0.5], [3.62, 0.488], [3.85, 0.43], [3.97, 0.26], [4.0, 0.0]];
-const surfAt = (x, z) => { const e = Math.hypot(x / 4.0, z / 4.66); let h = groundH(x, z); if (e < 1) h = Math.max(h, piecewise(PLINTH_T, e * 4.0)); return h; };
 // runners on the platform are cut away with it, so they never float over the open cut
 const RUN_PLANES = [cutPlane, new THREE.Plane(V3(0, 0, 1), -4.75)];
-const hAt = (x, z) => { let m = -1; for (const [dx, dz] of [[0, 0], [0.04, 0], [-0.04, 0], [0, 0.04], [0, -0.04]]) m = Math.max(m, surfAt(x + dx, z + dz)); return m; };
+const hAt = (x, z) => { let m = -1; for (const [dx, dz] of [[0, 0], [0.04, 0], [-0.04, 0], [0, 0.04], [0, -0.04]]) m = Math.max(m, floorH(x + dx, z + dz)); return m; };
 const TAP_OUT = V3(0, FY + TAP.a.y - 0.03, TAP.b.z + 0.06);
 const IRON_FLOW = (() => {
   const pts = [TAP_OUT.clone(), V3(0, FY + 0.02, 3.75)];
@@ -1141,21 +932,7 @@ const SLAG_FLOW = (() => {
   return pts;
 })();
 const IRONU = { uFront: { value: 0 }, uFlowHeat: { value: 0 } }, SLAGU = { uFront: { value: 0 }, uFlowHeat: { value: 0 } };
-function lavaMat(U, key, hot, planes = RUN_PLANES) {
-  return patchMat(new THREE.MeshStandardMaterial({ color: C(hot ? '#24201d' : '#1a1210'), roughness: hot ? 0.45 : 0.35, metalness: hot ? 0.4 : 0.1 }), {
-    planes: planes || undefined, clip: !!planes, key, uniforms: U, cap: 'diffuseColor.rgb *= 0.6;', vPars: 'attribute vec2 aFlow; varying vec2 vFlow;', vMain: 'vFlow = aFlow;',
-    fPars: 'uniform float uFront; uniform float uFlowHeat; varying vec2 vFlow;',
-    discard: 'if (vFlow.x > uFront) discard;',
-    emissive: /* glsl */`{
-      float n = bFbm(vec3(vFlow.x * 30.0 - uTime * 1.8, vFlow.y * 3.0, 0.0));
-      float crust = smoothstep(0.55, 0.78, bFbm(vec3(vFlow.x * 14.0 - uTime * 0.4, vFlow.y * 4.0, 5.0)));
-      float edge = smoothstep(0.0, 0.35, vFlow.y) * smoothstep(1.0, 0.65, vFlow.y);
-      float h = uFlowHeat * (${hot ? '0.84 + 0.16 * n' : '0.62 + 0.3 * n'}) * (1.0 - ${hot ? '0.2' : '0.45'} * crust) * mix(0.6, 1.0, edge) * smoothstep(uFront, uFront - 0.02, vFlow.x);
-      totalEmissiveRadiance += heatRamp(h * ${hot ? '1.0' : '0.8'}) * h * ${hot ? '3.4' : '2.2'};
-    }`,
-  });
-}
-const ironFlowMat = lavaMat(IRONU, 'ironflow', true), slagFlowMat = lavaMat(SLAGU, 'slagflow', false);
+const ironFlowMat = lavaMat(patchMat, IRONU, 'ironflow', { planes: RUN_PLANES }), slagFlowMat = lavaMat(patchMat, SLAGU, 'slagflow', { hot: false, planes: RUN_PLANES });
 const ironRunner = new THREE.Mesh(ribbon(IRON_FLOW.slice(1), (t) => 0.1 + 0.015 * Math.sin(t * 40), 0.004, 160), ironFlowMat); scene.add(ironRunner);
 const slagRunner = new THREE.Mesh(ribbon(SLAG_FLOW.slice(1), (t) => 0.1 + 0.06 * t + 0.02 * Math.sin(t * 23), 0.004, 110), slagFlowMat); scene.add(slagRunner);
 function spoutTube(a, b, U, mat) {
@@ -1192,20 +969,19 @@ MOLDS.forEach((m) => { // where along the runner each branch starts
   const pos = [], idxA = [], ia = [], frames = [];
   MOLDS.forEach((m, k) => {
     const y = 0.025, x0 = m.sd * 0.07, x1 = m.sd * 0.32, x2 = m.sd * 1.3, z = m.z;
-    const quad = (xa, xb, hw) => { const b = pos.length / 3; [[xa, -hw], [xb, -hw], [xb, hw], [xa, hw]].forEach(([x, dz]) => { pos.push(x, y, z + dz); ia.push(k); }); idxA.push(b, b + 2, b + 1, b, b + 3, b + 2); };
+    const quad = (xa, xb, hw) => { const b = pos.length / 3; [[xa, -hw], [xb, -hw], [xb, hw], [xa, hw]].forEach(([x, dz]) => { pos.push(x, y, z + dz); ia.push(k); }); idxA.push(...(m.sd > 0 ? [b, b + 2, b + 1, b, b + 3, b + 2] : [b, b + 1, b + 2, b, b + 2, b + 3])); };
     quad(x0, x1, 0.045); quad(x1, x2, 0.19);
     // sand ridges around the mold
     const box = (cx, cz, sx, sz) => { const g = new THREE.BoxGeometry(sx, 0.07, sz, 2, 1, 2); g.translate(cx, 0.02, cz); jitter(g, 0.008, 9); frames.push(g); };
     box((x1 + x2) / 2, z - 0.235, Math.abs(x2 - x1) + 0.1, 0.07); box((x1 + x2) / 2, z + 0.235, Math.abs(x2 - x1) + 0.1, 0.07); box(x2 + m.sd * 0.045, z, 0.07, 0.54);
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aMold', new THREE.Float32BufferAttribute(ia, 1)); g.setIndex(idxA); g.computeVertexNormals();
-  if (g.attributes.normal.getY(0) < 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t2 = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t2; } g.computeVertexNormals(); }
   const mat = patchMat(new THREE.MeshStandardMaterial({ color: C('#3a3634'), roughness: 0.55, metalness: 0.45 }), {
     clip: false, key: 'molds', uniforms: MOLDU, vPars: 'attribute float aMold; varying float vMold;', vMain: 'vMold = aMold;',
     fPars: 'uniform float uMoldF[16]; uniform float uMoldH[16]; varying float vMold;',
     discard: '{ int k = int(vMold + 0.5); if (abs(vWPos.x) - 0.07 > uMoldF[k] * 1.3) discard; }',
     color: 'diffuseColor.rgb *= 0.75 + 0.4 * bNoise(vWPos * 14.0);',
-    emissive: '{ int k = int(vMold + 0.5); float h = uMoldH[k] * (0.8 + 0.2 * bFbm(vWPos * 6.0 + vec3(0.0, uTime * 0.3, 0.0))); h *= smoothstep(uMoldF[k] * 1.3, uMoldF[k] * 1.3 - 0.06, abs(vWPos.x) - 0.07) * 0.7 + 0.3; totalEmissiveRadiance += heatRamp(h) * h * h * 3.0; }',
+    emissive: '{ int k = int(vMold + 0.5); float h = uMoldH[k] * (0.8 + 0.2 * bFbm(vWPos * 6.0 + vec3(0.0, uTime * 0.3, 0.0))); h *= smoothstep(uMoldF[k] * 1.3, uMoldF[k] * 1.3 - 0.06, abs(vWPos.x) - 0.07) * 0.7 + 0.3; totalEmissiveRadiance += heatRamp(h) * h * h * 1.7; }',
   });
   const plates = new THREE.Mesh(g, mat); plates.receiveShadow = true; scene.add(plates);
   const fm = new THREE.Mesh(mergeGeometries(frames), new THREE.MeshStandardMaterial({ color: C('#a08a66'), roughness: 1, map: groundDetail })); fm.castShadow = fm.receiveShadow = true; scene.add(fm);
@@ -1214,26 +990,27 @@ MOLDS.forEach((m) => { // where along the runner each branch starts
 (() => {
   const side = new THREE.MeshStandardMaterial({ color: C('#3b3230'), roughness: 0.8, metalness: 0.4 });
   const topM = new THREE.MeshStandardMaterial({ map: stampTex, roughness: 0.8, metalness: 0.35 });
+  const P = { x: 3.6, z: 9.4 }, py = gyAt(P);
   for (let i = 0; i < 6; i++) {
     const g = new THREE.BoxGeometry(0.98, 0.055, 0.38), m = new THREE.Mesh(g, [side, side, i === 5 ? topM : side, side, side, side]);
-    m.position.set(2.75 + rr(-0.03, 0.03), 0.03 + i * 0.057, 8.4 + rr(-0.03, 0.03)); m.rotation.y = 0.3 + rr(-0.06, 0.06); m.castShadow = m.receiveShadow = true; scene.add(m);
+    m.position.set(P.x + rr(-0.03, 0.03), py + 0.03 + i * 0.057, P.z + rr(-0.03, 0.03)); m.rotation.y = 0.3 + rr(-0.06, 0.06); m.castShadow = m.receiveShadow = true; scene.add(m);
   }
-  // iron bars for opening the tap hole, and water jars
+  // an iron bar for opening the tap hole, and water jars
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 2.4, 6), ironMat); bar.position.set(1.6, 0.06, 5.0); bar.rotation.set(Math.PI / 2, 0, 0.35); bar.castShadow = true; scene.add(bar);
   const jarG = new THREE.LatheGeometry([[0.001, 0], [0.14, 0], [0.24, 0.12], [0.27, 0.3], [0.2, 0.52], [0.13, 0.58], [0.15, 0.63]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
   const jarM = patchMat(new THREE.MeshStandardMaterial({ color: C('#7a5a42'), roughness: 0.85, side: THREE.DoubleSide }), { clip: false, key: 'pot', color: 'diffuseColor.rgb *= 0.8 + 0.35 * bNoise(vWPos * 20.0);' });
-  [[3.2, 5.6], [3.55, 5.95], [-2.9, 9.8]].forEach(([x, z]) => { const j = new THREE.Mesh(jarG, jarM); j.position.set(x, groundH(x, z), z); j.castShadow = true; scene.add(j); });
+  [[3.3, 5.8], [3.7, 6.2], [-3, 10.4]].forEach(([x, z]) => { const j = new THREE.Mesh(jarG, jarM); j.position.set(x, groundH(x, z), z); j.castShadow = j.receiveShadow = true; scene.add(j); });
 })();
 
 /* slag: a pit where it freezes, and the heap */
 const slagGlassMat = new THREE.MeshStandardMaterial({ roughness: 0.22, metalness: 0.15, flatShading: true });
 const slagColor = (c) => c.set('#2a302d').lerp(C(rand() < 0.3 ? '#3f5a4c' : rand() < 0.3 ? '#4b4f5e' : '#151716'), rand());
+heap(SITES.slag, [[0, 1.1], [0.8, 0.95], [1.6, 0.55], [2.3, 0.15], [2.6, 0]], '#232826', { n: 760, g: lump(0, 0.6, 15, [1, 0.7, 1]), mat: slagGlassMat, size: [0.06, 0.18], sy: 0.7, colorFn: slagColor, rim: 0.4, squash: 0.8 });
 (() => {
-  const s = SITES.slag, gy = gyAt(s), tbl = [[0, 1.1], [0.8, 0.95], [1.6, 0.55], [2.3, 0.15], [2.6, 0.0]];
-  const m = mound(tbl, 44, C('#202322')); m.position.set(s.x, gy, s.z); m.scale.set(1, 1, 0.8); scene.add(m);
-  const g = makeLumpGeo(1, 0.45, 15, [1, 0.7, 1]), inst = new THREE.InstancedMesh(g, slagGlassMat, 520);
-  scatterOn(inst, 520, (r) => moundH(tbl)(r), 2.5, 0.06, 0.18, 0.7, slagColor, V3(s.x, gy, s.z), 0.8); scene.add(inst);
-  const p = SITES.slagPit, cake = new THREE.Mesh(makeLumpGeo(3, 0.25, 16, [1, 0.16, 1]), new THREE.MeshStandardMaterial({ color: C('#1f2422'), roughness: 0.25, metalness: 0.2 }));
+  const p = SITES.slagPit, cake = new THREE.Mesh(lump(9, 0.25, 16, [1, 0.16, 1]), patchMat(new THREE.MeshStandardMaterial({ roughness: 0.38, metalness: 0.1 }), {
+    ...T, clip: false, key: 'slagcake', normal: bumpN(0.7, 3),   // a cracked, glassy crust with duller ashy patches
+    color: '{ vec2 cid; vec3 v = bVor(vWPos.xz / 0.24 + 3.0, cid); diffuseColor.rgb = mix(vec3(0.03, 0.05, 0.043), vec3(0.12, 0.135, 0.12), smoothstep(0.4, 0.7, bFbm(vWPos * 5.0))) * (0.65 + 0.8 * v.z) * mix(0.25, 1.0, smoothstep(0.01, 0.06, v.y)); }',
+  }));
   cake.scale.setScalar(0.72); cake.position.set(p.x, gyAt(p) + 0.04, p.z); cake.receiveShadow = true; scene.add(cake);
 })();
 const POOLU = { uPool: { value: 0 } };
@@ -1254,8 +1031,7 @@ const CUP = { x: SITES.foundry.x, z: SITES.foundry.z, rIn: 0.75, rOut: 1.0, h: 3
 CUP.gy = gyAt(CUP);
 const CUPU = { uCupHeat: { value: 0.5 } };
 const cupolaMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#8c7257'), roughness: 0.92 }), {
-  clip: false, key: 'cupola', uniforms: Object.assign({ uDetail: { value: clayDetail } }, CUPU), ...WN_V,
-  fPars: TRIPLANAR_GLSL + 'uniform float uCupHeat;',
+  clip: false, key: 'cupola', uniforms: { ...T.uniforms, ...CUPU }, vPars: T.vPars, vMain: T.vMain, fPars: T.fPars + 'uniform float uCupHeat;', normal: bumpN(1.6, 2),
   color: /* glsl */`{
     float dtl = triD(vWPos, vWN, 1.6); diffuseColor.rgb *= mix(0.7, 1.18, dtl);
     vec2 cq = vec2(atan(vWPos.z - ${f4(CUP.z)}, vWPos.x - ${f4(CUP.x)}) * 1.0 / 0.32, vWPos.y / 0.11);
@@ -1298,8 +1074,7 @@ const cupBel = (() => {
   const holder = new THREE.Group(); holder.position.set(CUP.x - 1.62, CUP.gy + 0.38, CUP.z); holder.rotation.y = Math.PI; holder.scale.setScalar(0.55); scene.add(holder);
   const b = new WedgeBellows(holder);
   // a handle standing on the lid, for the worker who pumps it
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.0, 8), woodMat); handle.position.set(BEL.L - 0.12, 1.06, 0); handle.castShadow = true; b.lid.add(handle);
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8), woodMat); grip.rotation.x = Math.PI / 2; grip.position.set(BEL.L - 0.12, 2.0, 0); b.lid.add(grip);
+  b.lid.add(timber(log(V3(BEL.L - 0.12, 0.06, 0), V3(BEL.L - 0.12, 2.06, 0), 0.06), log(V3(BEL.L - 0.12, 2.0, -0.55), V3(BEL.L - 0.12, 2.0, 0.55), 0.05)));
   holder.updateMatrixWorld(true);
   const tip = holder.localToWorld(V3(-0.5, 0.06 + BEL.h0 / 2, 0));
   const X = CUP.x, Y = CUP.gy, Z = CUP.z, ro = CUP.rOut;
@@ -1330,7 +1105,7 @@ const SPRUEU = { uSprue: { value: 0 } };
 })();
 const CUP_SPOUT = V3(CUP.x, CUP.gy + 0.42 - 0.05, CUP.z + CUP.rOut + 0.34);
 const CUPU2 = { uFront: { value: 0 }, uFlowHeat: { value: 0 } };
-const pourMat = lavaMat(CUPU2, 'pour', true, null);
+const pourMat = lavaMat(patchMat, CUPU2, 'pour');
 const cupPour = (() => {
   const s0 = STACKS[0], a = CUP_SPOUT, b = V3(s0.x, s0.top + 0.04, s0.z), d = V3(b.x - a.x, 0, b.z - a.z);
   const curve = new THREE.CatmullRomCurve3([a, a.clone().addScaledVector(d, 0.3).add(V3(0, -0.03, 0)), a.clone().addScaledVector(d, 0.72).add(V3(0, -(a.y - b.y) * 0.42, 0)), b], false, 'centripetal');
@@ -1341,7 +1116,7 @@ const cupPour = (() => {
 })();
 // finished castings laid out on a mat: ploughshares, hoes, spades, sickles and a cauldron
 (() => {
-  const P = { x: SITES.foundry.x + 0.6, z: SITES.foundry.z - 2.6 }, y = gyAt(P);
+  const P = SITES.tools, y = gyAt(P);
   const mat = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.9), new THREE.MeshStandardMaterial({ map: wickerTex, color: C('#c9b48a'), roughness: 1 }));
   mat.rotation.x = -Math.PI / 2; mat.rotation.z = 0.15; mat.position.set(P.x, y + 0.012, P.z); mat.receiveShadow = true; scene.add(mat);
   const castM = new THREE.MeshStandardMaterial({ color: C('#403936'), roughness: 0.65, metalness: 0.55 });
@@ -1366,132 +1141,41 @@ const cupPour = (() => {
    A 20-tonne mass of iron that froze inside a failed furnace
    ===================================================================== */
 const accretion = (() => {
-  const s = SITES.acc, g = makeLumpGeo(3, 0.18, 44, [1.6, 0.62, 1.15]), p = g.attributes.position, cols = new Float32Array(p.count * 3), c = new THREE.Color();
+  const s = SITES.acc, g = lump(16, 0.2, 44, [1.6, 0.62, 1.15]), p = g.attributes.position, cols = new Float32Array(p.count * 3), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = fbm3(x * 2, y * 2, z * 2, 3);
-    c.set('#3a2a22').lerp(C('#7a3e22'), clamp(0.5 + n * 1.5, 0, 1)).lerp(C('#1f1b19'), sstep(0.1, 0.4, n));
+    c.set('#40362f').lerp(C('#5f422f'), sstep(-0.1, 0.4, n)).lerp(C('#302926'), sstep(0, -0.4, n));
     cols.set([c.r, c.g, c.b], i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.25 }));
+  const m = new THREE.Mesh(g, patchMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.3 }), {
+    ...T, clip: false, key: 'ironmass', color: 'diffuseColor.rgb *= mix(0.55, 1.3, triD(vWPos, vWN, 0.9)) * (0.75 + 0.45 * bNoise(vWPos * 9.0));', normal: bumpN(0.9, 5),   // pitted and rusty
+  }));
   m.scale.setScalar(1.05); m.position.set(s.x, gyAt(s) - 0.05, s.z); m.rotation.y = 0.5; m.castShadow = m.receiveShadow = true; scene.add(m);
   return m;
 })();
 
+scene.add(frames.mesh(timberMat));
+
 /* =====================================================================
    Fire, sparks, smoke, water and the flow of gas
    ===================================================================== */
-const PARTICLE_VS = /* glsl */`
-attribute vec3 iPos; attribute vec4 iCol; attribute vec2 iSR; attribute vec3 iVel;
-uniform float uStretch; varying vec4 vCol; varying vec2 vUv;
-void main(){
-  vUv = uv; vCol = iCol;
-  vec4 mv = modelViewMatrix * vec4(iPos, 1.0); vec2 c = position.xy;
-  if (uStretch > 0.0) {
-    vec2 d = (modelViewMatrix * vec4(iVel, 0.0)).xy; float sp = length(d);
-    vec2 dir = sp > 1e-4 ? d / sp : vec2(0.0, 1.0), perp = vec2(-dir.y, dir.x);
-    mv.xy += perp * c.x * iSR.x + dir * c.y * iSR.x * (1.0 + sp * uStretch);
-  } else {
-    float cs = cos(iSR.y), sn = sin(iSR.y);
-    mv.xy += vec2(cs * c.x - sn * c.y, sn * c.x + cs * c.y) * iSR.x;
-  }
-  gl_Position = projectionMatrix * mv;
-}`;
-const PARTICLE_FS = /* glsl */`
-uniform sampler2D uMap; varying vec4 vCol; varying vec2 vUv;
-void main(){
-#if HAS_MAP == 1
-  float a = texture2D(uMap, vUv).a;
-#else
-  float a = smoothstep(1.0, 0.0, length(vUv - 0.5) * 2.0); a *= a;
-#endif
-  gl_FragColor = vec4(vCol.rgb, vCol.a * a);
-}`;
-class Particles {
-  constructor(max, { blending = THREE.AdditiveBlending, map = null, stretch = 0, sort = false } = {}) {
-    this.max = max; this.list = []; this.sort = sort; this.acc = 0;
-    const quad = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry();
-    g.index = quad.index; g.setAttribute('position', quad.attributes.position); g.setAttribute('uv', quad.attributes.uv);
-    const mk = (n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage);
-    this.aPos = mk(3); this.aCol = mk(4); this.aSR = mk(2); this.aVel = mk(3);
-    g.setAttribute('iPos', this.aPos); g.setAttribute('iCol', this.aCol); g.setAttribute('iSR', this.aSR); g.setAttribute('iVel', this.aVel);
-    g.instanceCount = 0; this.geo = g;
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: map }, uStretch: { value: stretch } }, defines: { HAS_MAP: map ? 1 : 0 },
-      vertexShader: PARTICLE_VS, fragmentShader: PARTICLE_FS, transparent: true, depthWrite: false, blending,
-    }));
-    this.mesh.frustumCulled = false; scene.add(this.mesh);
-  }
-  emit(p) { if (this.list.length < this.max) { p.age = 0; this.list.push(p); } }
-  rate(r, dt, make) { this.acc += r * dt; while (this.acc >= 1) { this.acc -= 1; this.emit(make()); } }
-  step(dt, fn) {
-    const L = this.list; let w = 0;
-    for (let i = 0; i < L.length; i++) { const p = L[i]; p.age += dt; if (p.age < p.life && fn(p, dt) !== false) L[w++] = p; }
-    L.length = w;
-    if (this.sort) { const cp = camera.position; for (const p of L) p.d = (p.x - cp.x) ** 2 + (p.y - cp.y) ** 2 + (p.z - cp.z) ** 2; L.sort((a, b) => b.d - a.d); }
-    const P = this.aPos.array, Cc = this.aCol.array, SR = this.aSR.array, Vv = this.aVel.array;
-    for (let i = 0; i < w; i++) {
-      const p = L[i];
-      P[i * 3] = p.x; P[i * 3 + 1] = p.y; P[i * 3 + 2] = p.z;
-      Cc[i * 4] = p.r; Cc[i * 4 + 1] = p.g; Cc[i * 4 + 2] = p.b; Cc[i * 4 + 3] = p.a;
-      SR[i * 2] = p.size; SR[i * 2 + 1] = p.rot || 0;
-      Vv[i * 3] = p.vx || 0; Vv[i * 3 + 1] = p.vy || 0; Vv[i * 3 + 2] = p.vz || 0;
-    }
-    this.geo.instanceCount = w;
-    this.aPos.needsUpdate = this.aCol.needsUpdate = this.aSR.needsUpdate = this.aVel.needsUpdate = true;
-  }
-}
-
-const FLAME_FS = /* glsl */`
-uniform float uTime, uSeed, uPower, uBright; varying vec2 vUv;
-${GLSL_COMMON}
-void main(){
-  float y = vUv.y, t = uTime;
-  float n1 = bFbm(vec3(vUv.x * 2.4 + uSeed, y * 2.2 - t * 1.5, t * 0.25 + uSeed));
-  float n2 = bFbm(vec3(vUv.x * 5.0 - uSeed, y * 4.6 - t * 2.4, t * 0.35));
-  float h = 0.3 + 0.7 * uPower, yy = y / h;
-  float x = (vUv.x - 0.5) * 2.0 + (n1 - 0.5) * 0.9 * y;
-  float lobes = 0.5 + 0.5 * sin(x * 7.5 + uSeed * 3.0 + (n1 - 0.5) * 5.0 - t * 0.7);
-  float w = mix(0.95, 0.3, clamp(yy, 0.0, 1.0));
-  float body = 1.0 - smoothstep(w * 0.4, w, abs(x));
-  float top = 1.0 - smoothstep(0.2, 1.0, yy + (n2 - 0.5) * 0.7 + (0.5 - lobes) * 0.6 * yy);
-  float a = body * top * smoothstep(0.0, 0.06, y);
-  a *= smoothstep(0.15, 0.55, n2 + 0.5 * (1.0 - yy));
-  float temp = clamp(a * (1.15 - 0.95 * y / h), 0.0, 1.0);
-  gl_FragColor = vec4(heatRamp(0.28 + 0.58 * temp) * a * uBright, 1.0);
-}`;
-const fireSheets = [];
-function flameSheet(pos, w, h, seed, U, yaw) {
-  const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);
-  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
-    uniforms: { uTime: SU.uTime, uSeed: { value: seed }, uPower: U.uPower, uBright: U.uBright },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: FLAME_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  }));
-  m.position.copy(pos); m.scale.set(w, h, 1); m.frustumCulled = false; m.userData.yaw = yaw; scene.add(m); fireSheets.push(m); return m;
-}
 // furnace gas burning as it leaves the throat, and the cupola's flame
+const flames = createFlames(scene, camera, SU.uTime);
 const throatU = { uPower: { value: 1 }, uBright: { value: 1.2 } }, cupU = { uPower: { value: 0.7 }, uBright: { value: 1.2 } };
 const THROAT = V3(0, FY + STOCK + 0.1, 0);
-[[1.8, 2.4, 1.3, 0], [1.55, 2.1, 4.7, 1.05], [1.5, 2.0, 8.1, -1.05], [1.25, 1.7, 2.9, 0.5]].forEach(([w, h, s, y]) => flameSheet(THROAT, w, h, s, throatU, y));
+[[1.8, 2.4, 1.3, 0], [1.55, 2.1, 4.7, 1.05], [1.5, 2.0, 8.1, -1.05], [1.25, 1.7, 2.9, 0.5]].forEach(([w, h, s, y]) => flames.sheet(THROAT, w, h, s, throatU, y));
 const CUP_TOP = V3(CUP.x, CUP.gy + CUP.h - 0.35, CUP.z);
-[[0.95, 1.3, 3.3, 0], [0.8, 1.1, 6.2, 1.2]].forEach(([w, h, s, y]) => flameSheet(CUP_TOP, w, h, s, cupU, y));
+[[0.95, 1.3, 3.3, 0], [0.8, 1.1, 6.2, 1.2]].forEach(([w, h, s, y]) => flames.sheet(CUP_TOP, w, h, s, cupU, y));
 
-const sparks = new Particles(340, { stretch: 0.09 });
-const smoke = new Particles(150, { blending: THREE.NormalBlending, map: puffTex, sort: true });
-const tapSparks = new Particles(280, { stretch: 0.06 });
-const airflow = new Particles(460, { stretch: 0.05 });
-const drips = new Particles(160, { stretch: 0.05 });
-const splash = new Particles(170, { blending: THREE.NormalBlending });
-const cupSparks = new Particles(120, { stretch: 0.08 });
-const cupSmoke = new Particles(60, { blending: THREE.NormalBlending, map: puffTex, sort: true });
-const fumes = new Particles(80, { blending: THREE.NormalBlending, map: puffTex, sort: true });
-const dust = new Particles(50, { blending: THREE.NormalBlending, map: puffTex, sort: true });
-const bits = new Particles(140, { blending: THREE.NormalBlending });
+const pool = (n, o) => new Particles(scene, camera, n, o), solid = { blending: THREE.NormalBlending }, puff = { ...solid, map: puffTex, sort: true };
+const sparks = pool(340, { stretch: 0.09 }), tapSparks = pool(280, { stretch: 0.06 }), cupSparks = pool(120, { stretch: 0.08 });
+const smoke = pool(150, puff), cupSmoke = pool(60, puff), fumes = pool(80, puff), dust = pool(50, puff);
+const airflow = pool(460, { stretch: 0.05 }), drips = pool(160, { stretch: 0.05 });
+const splash = pool(170, solid), bits = pool(140, solid);
 
 const smokeCol = new THREE.Color('#4a403b'), splashCol = new THREE.Color('#c8d2d6');
 let smokeAlpha = 0.5;
-function sparkColor(p, k) { const f = Math.max(0, 1 - p.age / p.life); p.r = 4.2 * f * k; p.g = (0.6 + 1.6 * f * f) * f * k; p.b = 0.25 * f * f * k; }
 const TH = { rx: inRx(STOCK) - 0.15, rz: inRz(STOCK) - 0.15 };
 const inEll = (rx, rz) => { const a = rand() * TAU, r = Math.sqrt(rand()); return [Math.cos(a) * r * rx, Math.sin(a) * r * rz]; };
 // half-width of the shaft, in the plane of the cut, at a height above the hearth floor
@@ -1620,17 +1304,17 @@ function sparkBurst(pos, n = 40) {
    ===================================================================== */
 const onWall = (y, th, off = 0.15) => [(outRx(y) + off) * Math.cos(th), FY + y, (outRz(y) + off) * Math.sin(th)];
 const wallMidX = (y) => (xMaxAt(y) + outRx(y) * Math.sqrt(Math.max(0, 1 - (CUT_Z / outRz(y)) ** 2))) / 2;
-const TOOLS_P = { x: SITES.foundry.x + 0.6, z: SITES.foundry.z - 2.6 };
+const up = (s, h) => [s.x, gyAt(s) + h, s.z];
 const CAM = {
-  overview: { p: [20, 11, 24], t: [0, 3, -1] },
-  ore: { p: [13.5, 4.8, -13], t: [5.8, 0.6, -9] },
+  overview: { p: [22.8, 10, 28.4], t: [3.1, 3.3, -0.8] },
+  ore: { p: [14.2, 6.6, -19.4], t: [6.0, 0.4, -10.2] },
   furnace: { p: [9.5, 5.5, 12.5], t: [0, 3.2, 0] },
   charging: { p: [6.5, 10.5, -10], t: [0, 5.6, -3.2] },
-  blast: { p: [17, 5.6, 10.5], t: [8.4, 1.3, -1.4] },
+  blast: { p: [18.6, 6.2, 10.6], t: [9.2, 1.3, -1.4] },
   inside: { p: [2.5, 4.2, 13.6], t: [1.0, 3, -0.75] },
   tapping: { p: [6.5, 3.6, 9.5], t: [0, 0.6, 5.2] },
-  casting: { p: [-3.4, 4.6, 9.4], t: [-10.2, 1.1, 2.2] },
-  legacy: { p: [26, 22, 30], t: [0, 2, -3] },
+  casting: { p: [-4.4, 4.6, 9.8], t: [-11.2, 1.1, 2.6] },
+  legacy: { p: [28, 24, 32], t: [0, 1.5, -2] },
 };
 const PARTS = {
   shaft: { name: 'Furnace shaft', at: onWall(3.2, 0.55), cam: CAM.furnace,
@@ -1641,27 +1325,27 @@ const PARTS = {
     text: ['Tamped earth banked against the back of the furnace shores up the shaft and rises as a ramp to the top. At Guxingzhen the tamped earth ran out at least 9 m from the furnace walls.'] },
   tuyere: { name: 'Tuyère', at: [3.05, FY + 1.42, 0.75], cam: { p: [6.8, 2.8, 4.8], t: [2.8, 1.4, 0.3] },
     text: ['A clay pipe that carries the blast through the wall, angled down toward the hearth. This reconstruction has four, two on each long side. How many Furnace No. 1 had is not known: the iron mass found beside it preserves the position of one.'] },
-  bellows: { name: 'Bellows', keepCut: true, flip: true, at: [-5.9, BENCH_TOP + 0.75, 0.75], cam: { p: [-11.5, 4.4, 5.5], t: [-5.6, 1.3, -0.2] },
-    text: ['Han smelters used large leather bellows, worked in pairs so one blows while the other fills. None survive, so the form shown here, boards hinged at the nozzle and joined by leather, is a reconstruction guided by later Chinese drawings.', 'On this side the rocking beam is worked by hand. A Han stone relief from Tengzhou in Shandong shows a team of workers driving a big bellows.'] },
-  wheel: { name: 'Waterwheel', keepCut: true, at: [WHEEL.x, WHEEL.y + WHEEL.R + 0.3, WHEEL.z], cam: { p: [17.5, 4.2, 5.0], t: [10.5, 1.0, -1.6] },
+  bellows: { name: 'Bellows', keepCut: true, flip: true, at: [-5.9, BENCH_TOP + 0.75, 0.75], cam: { p: [-9.2, 4.3, 6.2], t: [-5.7, 1.3, -0.2] },
+    text: ['Han smelters used large leather bellows, worked in pairs so one blows while the other fills. None survive, so the form shown here, boards hinged at the nozzle and joined by leather, is a reconstruction guided by later Chinese drawings.', 'On this side the rocking beam is worked by hand, with ropes at both ends. A Han stone relief from Tengzhou in Shandong shows a team of workers driving a big bellows.'] },
+  wheel: { name: 'Waterwheel', keepCut: true, at: [WHEEL.x, WHEEL.y + WHEEL.R + 0.3, WHEEL.z], cam: { p: [19.4, 4.4, 5.4], t: [11.8, 1.0, -1.6] },
     text: ['The stream turns the wheel, a crank on its axle pushes a rod up and down, and the rod rocks the bellows beam. Du Shi, governor of Nanyang, brought in water-powered bellows in 31 CE; the history of the Later Han says they did more work for less effort. In the 3rd century Han Ji spread them in the state of Wei.', 'No Han example survives; the linkage shown is one plausible arrangement.'] },
   tap: { name: 'Tap hole', at: [0.15, FY + 0.34, 3.62], cam: { p: [3.4, 2.0, 8.6], t: [0, 0.5, 4.0] },
     text: ['A hole at the very bottom of the hearth, stopped with a clay plug. Breaking the plug lets the liquid iron run out. Slag, which floats on the iron, has its own hole higher up, on the left here.'] },
   molds: { name: 'Casting bed', at: [1.0, 0.25, 6.8], cam: CAM.tapping,
     text: ['A runner carries the iron from the tap hole to open molds dug in sand, where it freezes into plates of pig iron for the foundry or for fining into wrought iron.'] },
-  slagpit: { name: 'Slag pit', flip: true, at: [SITES.slagPit.x, gyAt(SITES.slagPit) + 0.45, SITES.slagPit.z], cam: { p: [-1.8, 2.6, 9.8], t: [-4.2, 0.2, 5.6] },
+  slagpit: { name: 'Slag pit', flip: true, near: 18, at: up(SITES.slagPit, 0.45), cam: { p: [-1.6, 2.7, 10.4], t: [-4.4, 0.2, 6.4] },
     text: ['Liquid slag runs here and freezes into a glassy, greenish-black cake, which is broken up and thrown on the heap.'] },
-  slagheap: { name: 'Slag heap', flip: true, at: [SITES.slag.x, gyAt(SITES.slag) + 1.3, SITES.slag.z], cam: { p: [-2.5, 3.5, 13.5], t: [-6.4, 0.6, 8.0] },
+  slagheap: { name: 'Slag heap', flip: true, at: up(SITES.slag, 1.3), cam: { p: [-3.4, 3.7, 16.8], t: [-8.2, 0.6, 11.4] },
     text: ['Blast-furnace slag is glassy and holds little iron, unlike the iron-rich slag of a bloomery. By one estimate Han furnaces made about 400 kg of it for every tonne of iron.'] },
-  ore: { name: 'Ore yard', at: [SITES.ore.x, gyAt(SITES.ore) + 1.15, SITES.ore.z], cam: CAM.ore,
+  ore: { name: 'Ore yard', at: up(SITES.ore, 1.15), cam: CAM.ore,
     text: ['Hematite, about half iron, was broken with hammer stones on stone anvils into pieces of 2 to 5 cm and sieved to remove the fines. It went into the furnace raw, without roasting.', 'Beside it is a heap of limestone, the flux.'] },
-  charcoal: { name: 'Charcoal store', flip: true, at: [SITES.shed.x, gyAt(SITES.shed) + 1.55, SITES.shed.z], cam: { p: [-3.0, 4.0, -1.5], t: [-7.9, 1.4, -7.6] },
+  charcoal: { name: 'Charcoal store', flip: true, at: up(SITES.shed, 1.55), cam: { p: [-3.4, 3.9, -1.6], t: [-8.6, 1.4, -8.4] },
     text: ['Charcoal was the fuel, and the source of the carbon monoxide that reduces the ore. Coal was not used for smelting iron in China until around the 10th century. Feeding a furnace that ran day and night took a great deal of woodland.'] },
   cupola: { name: 'Cupola furnace', at: [CUP.x + 0.95, CUP.gy + CUP.h - 0.4, CUP.z + 0.6], cam: CAM.casting,
     text: ['A small furnace for remelting pig iron, built of brick lined with refractory clay and standing on a hollow base of round bricks. Han cupolas were about 3 to 4 m tall and 1.5 m across inside.', 'Leading the air pipe over the hot top to warm the blast is one reconstruction of how they were blown. In front, stacks of clay molds are filled through one shared channel, casting many small parts in a single pour; Han examples were found at Wenxian in Henan.'] },
-  tools: { name: 'Cast-iron tools', at: [TOOLS_P.x, gyAt(TOOLS_P) + 0.35, TOOLS_P.z], cam: { p: [-6.8, 2.6, 2.2], t: [-10.0, 0.1, -0.1] },
+  tools: { name: 'Cast-iron tools', near: 13, at: up(SITES.tools, 0.35), cam: { p: [-7.8, 2.6, 1.2], t: [-11.2, 0.1, -1.6] },
     text: ['Plowshare tips, hoes, spades, sickles and a cooking pot. Cast iron is hard but brittle, so many castings were annealed, held red hot for a long time, to make them tougher.'] },
-  accretion: { name: 'Iron mass', at: [SITES.acc.x, gyAt(SITES.acc) + 0.95, SITES.acc.z], cam: { p: [12.5, 3.4, 11.5], t: [8.6, 0.2, 6.8] },
+  accretion: { name: 'Iron mass', at: up(SITES.acc, 0.95), cam: { p: [11.6, 3.5, 13.6], t: [7.4, 0.2, 8.8] },
     text: ['When a furnace failed, iron and slag froze inside it into one huge lump. A mass of about 20 tonnes lies in a pit beside Furnace No. 1 at Guxingzhen; its shape records the furnace bottom and the position of a tuyère.'] },
   // seen only in the cutaway
   burden: { name: 'Charge', cut: true, flip: true, at: [-0.55, FY + 3.4, CUT_Z + 0.02], cam: CAM.inside,
@@ -1735,7 +1419,7 @@ const occFurnace = new THREE.Mesh(ellLathe([{ rx: 0, rz: 0, y: 5.98 }, ...PROF.r
 occFurnace.position.y = FY;
 const occPlinth = new THREE.Mesh(ellLathe([[0, 0.5], [3.3, 0.5], [3.62, 0.488], [3.85, 0.43], [3.97, 0.26], [4.0, 0.0], [0, 0]].map(([a, y]) => ({ rx: a, rz: a * 1.165, y })), 32), occMat);
 const occEarth = (() => {
-  const x0 = -8.8, x1 = 8.8, z0 = -17.2, z1 = -0.9, NX = 44, NZ = 40, pos = [], idx = [];
+  const x0 = -6.2, x1 = 6.2, z0 = -17.2, z1 = -0.9, NX = 36, NZ = 42, pos = [], idx = [];
   for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { const x = x0 + (x1 - x0) * i / NX, z = z0 + (z1 - z0) * j / NZ; pos.push(x, earthH(x, z), z); }
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + NX + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeBoundingSphere();
@@ -1745,11 +1429,12 @@ const occluders = [occFurnace, occPlinth, occEarth];
 occluders.forEach((o) => o.updateMatrixWorld(true));
 const labels = createLabels({
   scene, camera, cutPlane, parts: PARTS, onPick: (k) => ui.showPart(k), isOn: () => S.labels,
-  occluders, far: 62, cutMargin: 0.05, clipMargin: 0.2, hidMargin: 0.3,
+  occluders, far: 62, insideFar: 17.5, cutMargin: 0.05, clipMargin: 0.2, hidMargin: 0.3,
 });
-ZONES.forEach((z) => {
-  const xr = outRx(z.y) * 0.97 + 0.45, zz = CUT_Z + 0.015, x0 = 0.25;
-  labels.addZone(z, V3(x0, FY + z.y, zz), V3(xr, FY + z.y, zz), 0.03);
+ZONES.forEach((z, i) => {
+  // the captions stand further apart than the zones do, so they don't touch on a phone
+  const xr = outRx(z.y) * 0.97 + 0.45, zz = CUT_Z + 0.015, x0 = 0.25, dy = [0, 0, -0.1, 0.08, -0.3][i];
+  labels.addZone(z, V3(x0, FY + z.y, zz), V3(xr, FY + z.y + dy, zz), 0.03);
 });
 
 /* =====================================================================
@@ -1757,10 +1442,11 @@ ZONES.forEach((z) => {
    ===================================================================== */
 const S = {
   stage: 0, cut: 0, cutT: 0, fire: 1, fireT: 1, bellows: true, tapping: false, casting: false, labels: true, paused: false, blastS: 0,
+  wheel: 0, beam: 0,                              // the waterwheel's angle, the tilt of the hand-worked beam
+  tip: { lift: 0, pour: 0, full: true },          // the charging basket: raised to the rim, tilted, still full
+  holes: [{ loose: 0, open: false }, { loose: 0, open: false }],   // the plugs of the tap hole and the slag hole
   ironOpen: false, slagOpen: false, ironFront: 0, ironHeat: 0, slagFront: 0, slagHeat: 0, pool: 0, pourFront: 0, sprue: 0,
 };
-const _v = V3();
-let theta = 0;   // waterwheel angle
 const ui = createStoryUI({
   stages: STAGES, parts: PARTS, chem: CHEM, S, flyTo, jump: flights.jump, canvas: renderer.domElement,
   partKicker: 'Part of the ironworks', flight: 2.4,
@@ -1773,15 +1459,18 @@ const { goStage, setCut, setPause } = ui;
 /* ---- charging: a basket is lifted to the rim and tipped into the throat ---- */
 const TIP = { t: 0, rest: TIPB.p.clone(), up: V3(0.0, FY + 6.22, -1.72), lumps: tipBasket.children[3] };
 const _m = V3();
-function updateTipBasket(dt) {
-  TIP.t += dt; const ph = TIP.t % 8.0;
-  let lift = 0, tip = 0;
-  if (ph < 2.2) lift = easeIO(ph / 2.2);
-  else if (ph < 4.6) { lift = 1; tip = ph < 3.0 ? easeIO((ph - 2.2) / 0.8) : ph < 4.0 ? 1 : 1 - easeIO((ph - 4.0) / 0.6); }
-  else if (ph < 6.6) lift = 1 - easeIO((ph - 4.6) / 2.0);
+function poseTipBasket() {
+  const { lift, pour, full } = S.tip;
   tipBasket.position.lerpVectors(TIP.rest, TIP.up, lift); tipBasket.position.y += Math.sin(lift * Math.PI) * 0.3;
-  tipBasket.rotation.set(tip * 1.8, TIPB.yaw * (1 - lift), 0); tipBasket.updateMatrixWorld();
-  TIP.lumps.visible = !(ph > 2.75 && ph < 6.6);
+  tipBasket.rotation.set(pour * 1.8, TIPB.yaw * (1 - lift), 0); tipBasket.updateMatrixWorld();
+  TIP.lumps.visible = full;
+}
+function updateTipBasket(dt) {
+  TIP.t += dt; const ph = TIP.t % 8.0; let lift = 0, pour = 0;
+  if (ph < 2.2) lift = easeIO(ph / 2.2);
+  else if (ph < 4.6) { lift = 1; pour = ph < 3.0 ? easeIO((ph - 2.2) / 0.8) : ph < 4.0 ? 1 : 1 - easeIO((ph - 4.0) / 0.6); }
+  else if (ph < 6.6) lift = 1 - easeIO((ph - 4.6) / 2.0);
+  Object.assign(S.tip, { lift, pour, full: !(ph > 2.75 && ph < 6.6) }); poseTipBasket();
   if (ph > 2.6 && ph < 3.7 && dt > 0) bits.rate(70, dt, () => {
     tipBasket.localToWorld(_m.set(rr(-0.16, 0.16), 0.3, rr(-0.16, 0.16)));
     const ore = rand() < 0.35;
@@ -1790,27 +1479,25 @@ function updateTipBasket(dt) {
 }
 
 /* ---- tapping: the plugs are broken out, iron runs to the molds and slag to the pit ---- */
-const TAPS = { on: false, t: 0, ironGone: false, slagGone: false };
+const TAPS = { on: false, t: 0 };
 const PLUG_HOME = holes.map((h) => h.plug.position.clone());
 const _w = V3();
+function openHole(k) {
+  S.holes[k].open = true;
+  if (k === 0) { dustBurst(TAP_OUT, 18); sparkBurst(TAP_OUT, 60); } else dustBurst(SLAG_OUT, 12);
+}
 function updateTapping(dt) {
   if (S.tapping && !TAPS.on) {
-    Object.assign(TAPS, { on: true, t: 0, ironGone: false, slagGone: false });
+    Object.assign(TAPS, { on: true, t: 0 }); S.holes.forEach((h) => { h.open = false; });
     S.ironFront = 0; S.slagFront = 0; S.pool = 0; MOLDS.forEach((m) => { m.fill = 0; m.heat = 0; });
   }
   if (!S.tapping && TAPS.on) TAPS.on = false;
-  const [hi, hs] = holes;
   if (TAPS.on) {
-    TAPS.t += dt; const t = TAPS.t;
-    // an iron bar works the plug loose, then it breaks out with a burst of sparks
-    const shake = (h, k, t0, t1) => { const w = sstep(t0, t1, t); h.plug.position.copy(PLUG_HOME[k]).add(_w.set(Math.sin(t * 83) * 0.012 * w, Math.cos(t * 71) * 0.008 * w, 0)); };
-    if (!TAPS.ironGone) { shake(hi, 0, 0.2, 1.3); if (t > 1.4) { TAPS.ironGone = true; hi.plug.visible = false; const p = TAP_OUT.clone(); dustBurst(p, 18); sparkBurst(p, 60); } }
-    if (!TAPS.slagGone) { shake(hs, 1, 2.0, 3.0); if (t > 3.1) { TAPS.slagGone = true; hs.plug.visible = false; dustBurst(SLAG_OUT.clone(), 12); } }
-  } else {
-    holes.forEach((h, k) => { h.plug.visible = true; h.plug.position.copy(PLUG_HOME[k]); });
-    TAPS.ironGone = TAPS.slagGone = false;
-  }
-  S.ironOpen = TAPS.on && TAPS.ironGone; S.slagOpen = TAPS.on && TAPS.slagGone;
+    TAPS.t += dt; const t = TAPS.t;   // an iron bar works each plug loose, then it breaks out with a burst of sparks
+    [[0.2, 1.3, 1.4], [2.0, 3.0, 3.1]].forEach(([t0, t1, t2], k) => { S.holes[k].loose = sstep(t0, t1, t); if (t > t2 && !S.holes[k].open) openHole(k); });
+  } else S.holes.forEach((h) => { h.loose = 0; h.open = false; });
+  holes.forEach((h, k) => { const w = S.holes[k].loose; h.plug.visible = !S.holes[k].open; h.plug.position.copy(PLUG_HOME[k]).add(_w.set(Math.sin(TAPS.t * 83) * 0.012 * w, Math.cos(TAPS.t * 71) * 0.008 * w, 0)); });
+  S.ironOpen = S.holes[0].open; S.slagOpen = S.holes[1].open;
   if (S.ironOpen) { S.ironFront = Math.min(1, S.ironFront + dt / 7); S.ironHeat = Math.min(1, S.ironHeat + dt * 1.5); }
   else S.ironHeat = Math.max(0, S.ironHeat - dt / 30);
   if (S.slagOpen) { S.slagFront = Math.min(1, S.slagFront + dt / 6); S.slagHeat = Math.min(1, S.slagHeat + dt * 1.5); if (S.slagFront > 0.9) S.pool = Math.min(1, S.pool + dt / 8); }
@@ -1841,7 +1528,7 @@ const TOD = {
     hemiSky: '#c3d6ee', hemiGround: '#5d4c3a', hemiI: 1.15, fillCol: '#fff4e6', fillI: 0.25, fog: '#b4c2c6', fogD: 0.0042, exposure: 0.92, bloom: 0.45,
     fire: 0.6, smoke: '#8a837c', smokeA: 0.42, cap: 0.75, spl: 1.0 },
   dusk: { top: '#16203d', mid: '#5b4565', hor: '#e3804a', ground: '#1d1814', sunCol: '#ffa066', sunI: 1.6, sunDir: [-0.62, 0.12, -0.78], sunSize: 1.0, stars: 0.2,
-    hemiSky: '#8494c0', hemiGround: '#4a3828', hemiI: 1.05, fillCol: '#a8b6e0', fillI: 0.6, fog: '#4d3f48', fogD: 0.006, exposure: 1.12, bloom: 0.5,
+    hemiSky: '#8494c0', hemiGround: '#4a3828', hemiI: 1.35, fillCol: '#a8b6e0', fillI: 0.75, fog: '#4d3f48', fogD: 0.006, exposure: 1.12, bloom: 0.5,
     fire: 1.0, smoke: '#4a403b', smokeA: 0.45, cap: 0.36, spl: 0.55 },
   night: { top: '#03050b', mid: '#0a0f1e', hor: '#18203a', ground: '#08080a', sunCol: '#a9bcff', sunI: 0.35, sunDir: [0.35, 0.55, -0.6], sunSize: 0.3, stars: 1,
     hemiSky: '#3a4a78', hemiGround: '#1a1410', hemiI: 0.42, fillCol: '#8496d0', fillI: 0.22, fog: '#0c0f18', fogD: 0.007, exposure: 1.2, bloom: 0.6,
@@ -1861,7 +1548,7 @@ const viewOffset = createViewOffset(camera, ui.panel);
 const AUD = createAudio({ camera, sources: ({ ctx, world, work, now, set, ran, sat, filt, gain, place, hum, burst, tone, chance, crackle, chirp, blub }) => {
   /* ---- the ironworks' sources ---- */
   const F = { bel: [], cric: [], rt: 0, birdT: 3, paddle: 0, rev: 0, tipPh: 0, tapT: 0, iron: false, slag: false, knockT: 0, babbleT: 0 };
-  const CRICKETS = [[V3(-9, 0.1, 9), 4300], [V3(9.5, 0.1, -9), 4550], [V3(-13, 0.1, -6), 4000], [V3(6, 0.1, 13), 4450], [V3(15, 0.1, 6), 4150]];
+  const CRICKETS = [[V3(-14, 0.1, 13), 4300], [V3(10, 0.1, -15), 4550], [V3(-15, 0.1, -9), 4000], [V3(6, 0.1, 16), 4450], [V3(17, 0.1, 7), 4150]];
   const BIRDS = [V3(-26, 9, -22), V3(24, 10, -26), V3(-30, 8, 16)];
   function build() {
     const amb = gain(1); amb.connect(world);
@@ -1873,7 +1560,7 @@ const AUD = createAudio({ camera, sources: ({ ctx, world, work, now, set, ran, s
     });
     // the waterwheel: paddles slapping the water, the axle groaning in its bearings
     F.wheelIn = place(V3(WHEEL.x, STREAM.y + 0.3, WHEEL.z), 5.5);
-    F.bearing = place(V3(WHEEL.x - 1.2, AX.y, AX.z), 4.5);
+    F.bearing = place(V3(BEARINGS[1], AX.y, AX.z), 4.5);
     F.crank = place(V3(AX.x0, AX.y, AX.z), 4.5);
     // the four big bellows, two per station
     stations.forEach((st) => st.bel.forEach((b) => {
@@ -1945,7 +1632,7 @@ const AUD = createAudio({ camera, sources: ({ ctx, world, work, now, set, ran, s
     if (chance(5, rdt)) { const s = F.stream[Math.floor(Math.random() * 3)], f = ran(700, 2000); tone(s.at, { f0: f, f1: f * ran(1.4, 2), dur: 0.03, g: 0.05, atk: 0.002 }); }
 
     // the wheel: 18 paddles, a groan once a turn at the bearing and half a turn later at the crank
-    const pad = Math.floor(theta * 18 / TAU), rev = Math.floor(theta / Math.PI);
+    const pad = Math.floor(S.wheel * 18 / TAU), rev = Math.floor(S.wheel / Math.PI);
     if (dt > 0 && pad !== F.paddle) splash(F.wheelIn, ran(0.18, 0.3));
     if (dt > 0 && rev !== F.rev) groan(rev % 2 ? F.crank : F.bearing, ran(0.05, 0.09));
     F.paddle = pad; F.rev = rev;
@@ -2005,7 +1692,7 @@ const AUD = createAudio({ camera, sources: ({ ctx, world, work, now, set, ran, s
   }
   return { build, frame };
 } });
-window.blastFurnace = { AUD, camera, controls, goStage, setCut, setPause, setTOD, S, scene, renderer, stations, MOLDS };
+window.blastFurnace = { AUD, camera, controls, goStage, setCut, setPause, setTOD, S, scene, renderer, stations, MOLDS, SITES, groundH, floorH };
 
 /* =====================================================================
    Main loop
@@ -2013,8 +1700,9 @@ window.blastFurnace = { AUD, camera, controls, goStage, setCut, setPause, setTOD
 ui.start();
 startLoop({ stage, cutaway, S, flights, viewOffset, tod, followFill, labels, audio: AUD, mark: 'blast-furnace', update: (dt, rdt, simT, cz) => {
   // the blast: the waterwheel drives one pair of bellows, a crew the other
-  theta += dt * 2.1; wheel.rotation.x = theta;
-  stations[0].update(simT, dt, theta); stations[1].update(simT, dt, 0, S.bellows);
+  S.wheel += dt * 2.1; wheel.rotation.x = S.wheel;
+  S.beam += ((S.bellows ? 0.2 * Math.sin(TAU * simT / 2.7) : 0) - S.beam) * Math.min(1, dt * 20);
+  stations[0].update(dt, S.wheel); stations[1].update(dt, S.beam);
   cupBel.b.step(REST_GAP + 0.13 * Math.sin(simT * 2.6), dt);
   const blast = Math.max(stations[0].blast, stations[1].blast);
   S.blastS += (blast - S.blastS) * Math.min(1, rdt * 6);
@@ -2025,7 +1713,7 @@ startLoop({ stage, cutaway, S, flights, viewOffset, tod, followFill, labels, aud
   const fl = 0.86 + 0.14 * n2(simT * 7, 1.3) + 0.06 * n2(simT * 23, 4.1);
   throatU.uPower.value = S.fire * (0.55 + 0.45 * S.blastS) * (0.92 + 0.12 * fl);
   throatU.uBright.value = 1.1 * todCur.fire * (1 - 0.7 * S.cut);
-  fireLight.intensity = 110 * todCur.fire * S.fire * fl * (0.8 + 0.35 * S.blastS);
+  fireLight.intensity = 110 * todCur.fire * Math.min(todCur.fire, 1) * S.fire * fl * (0.8 + 0.35 * S.blastS);
   CUPU.uCupHeat.value = 0.62 + 0.18 * cupBel.b.blast + 0.08 * n2(simT * 3, 7.7);
   cupU.uPower.value = 0.45 + 0.35 * cupBel.b.blast; cupU.uBright.value = todCur.fire;
   cupolaLight.position.set(CUP.x, CUP.gy + CUP.h + 0.6, CUP.z); cupolaLight.intensity = 16 * todCur.fire * CUPU.uCupHeat.value * fl;
@@ -2034,9 +1722,9 @@ startLoop({ stage, cutaway, S, flights, viewOffset, tod, followFill, labels, aud
   const moldHeat = updateTapping(dt);
   updateCasting(dt);
   tapLight.intensity = 7 * S.ironHeat * todCur.fire * fl;
-  moldLight.intensity = 14 * moldHeat * todCur.fire;
+  moldLight.intensity = 9 * moldHeat * todCur.fire;
   slagLight.intensity = 4 * S.slagHeat * todCur.fire;
 
   updateEffects(dt, S.fire, S.blastS, S.cut, cz);
-  for (const m of fireSheets) m.rotation.y = Math.atan2(camera.position.x - m.position.x, camera.position.z - m.position.z) + m.userData.yaw;
+  flames.face();
 } });
