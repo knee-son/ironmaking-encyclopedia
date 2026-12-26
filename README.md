@@ -11,7 +11,7 @@ An illustrated encyclopedia of iron and steelmaking, from the Iron Age bloomery 
 | c. 1200 BCE | [Bloomery](08800-bloomery/) | Built |
 | c. 500 BCE | [Chinese Blast Furnace](09500-blast-furnace-china/) (modelled on the Han furnace at Guxingzhen) | Built |
 | c. 300 BCE | Crucible Steel in India | In preparation |
-| 1150 | Blast Furnace in Europe | In preparation |
+| c. 1150 | [Blast Furnace in Europe](11150-blast-furnace-europe/) (modelled on Lapphyttan, Sweden) | Built |
 | 1709 | Coke Blast Furnace | In preparation |
 | 1740 | Crucible Steel in Sheffield | In preparation |
 | 1784 | Puddling Furnace | In preparation |
@@ -27,7 +27,7 @@ The landing page ([`index.html`](index.html)) shows them as a timeline grouped b
 - **Drag** to orbit, **scroll** to zoom.
 - **← / →** (or the arrows and dots at the bottom) step through the process. Each step has its own URL hash, so you can link to it.
 - **C** toggles the cross-section, **L** the part labels, **Space** pauses the animation.
-- **M** toggles the sound. Both pages have Day / Dusk / Night lighting.
+- **M** toggles the sound. All pages have Day / Dusk / Night lighting.
 
 A recent desktop browser with WebGL 2 works best. On phones the text panel becomes a bottom sheet.
 

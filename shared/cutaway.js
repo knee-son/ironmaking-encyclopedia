@@ -17,6 +17,9 @@
      uniforms   extra uniforms
      vPars vMain vBegin            vertex shader additions
      fPars color cap emissive normal discard post capDepth   fragment additions
+     inside      GLSL condition: is `capP` inside the solid? Needed with capDepth when the
+                 plane can miss the solid (many small ones in a mesh) or cross a hollow.
+                 Back faces are then drawn only where they are caps
    ===================================================================== */
 import * as THREE from 'three';
 import { GLSL_COMMON } from './glsl.js';
@@ -80,7 +83,8 @@ if (!gl_FrontFacing) {
   // (or from behind the plane) the face keeps its own position and depth
   vec3 rd = vWPos - cameraPosition; float dz = rd.z; if (abs(dz) < 1e-5) dz = 1e-5;
   float ct = (uCutZ - cameraPosition.z) / dz;
-  if (ct > 0.0 && ct < 1.0) { capP = cameraPosition + rd * ct; capHit = true; }
+  if (ct > 0.0 && ct < 1.0) { capP = cameraPosition + rd * ct; capHit = true; }${o.inside ? `
+  if (!capHit || !(${o.inside})) discard;` : ''}
 }
 ${o.discard || ''}`).replace('#include <opaque_fragment>', `if (!gl_FrontFacing) { outgoingLight = diffuseColor.rgb * uCapLight + totalEmissiveRadiance; }
 ${o.capDepth ? '{ if (capHit) { vec4 cq = uProjView * vec4(capP, 1.0); gl_FragDepth = clamp((cq.z / cq.w) * 0.5 + 0.5, 0.0, 1.0); } else { gl_FragDepth = gl_FragCoord.z; } }' : ''}

@@ -19,7 +19,8 @@ Other schemes failed: a leading `-` or `BC`/`AD` prefix sorts BC years backwards
 |---|---|---|
 | `08800-bloomery` | ~1200 BCE | built (Day/Dusk/Night, opens on Day) |
 | `09500-blast-furnace-china` | ~500 BCE (modelled on Han, Guxingzhen Furnace No. 1, ~100 CE) | built (Day/Dusk/Night, opens on Dusk) |
-| `09700-crucible-steel-india` … `11952-basic-oxygen-furnace` | | empty placeholders |
+| `11150-blast-furnace-europe` | ~1150 CE (modelled on Lapphyttan, Sweden, ~1150–1350) | built (Day/Dusk/Night, opens on Dusk) |
+| `09700-crucible-steel-india`, `11709-blast-furnace-coke` … `11952-basic-oxygen-furnace` | | empty placeholders |
 
 ### Landing page (`/index.html`)
 A timeline of every topic, grouped by era, with a plain inline (non-module) script. The `TOPICS` array at the top of that script is the only list to edit: add one line per new folder (`dir`, fallback `title`/`blurb`, optional `date` label). Each entry's status is detected at runtime by fetching `<dir>/index.html`. A 404 shows "In preparation", which is why `vite.config.js` sets `appType: 'mpa'`: an SPA fallback would answer every folder with 200. A page that exists is linked, and its own `<h1>` and `header.title p` subtitle replace the fallbacks, so those two must stay static in each page's HTML. Over `file://`, `fetch` is blocked, so it checks with a hidden `<link rel=stylesheet media="not all">` instead, which can't read titles. The 404s in the console are these checks and are expected.
@@ -64,6 +65,11 @@ NNNNN-slug/
 | `stage.js` | `createStage({...})`: renderer (ACES, PCF shadows, local clipping), scene, camera with narrow-screen FOV fit, OrbitControls, CSS2D label renderer, composer (MSAA 4, UnrealBloom, OutputPass) |
 | `cutaway.js` | `createCutaway({FY, glsl, noCut, from, to, dur})` → `SU` shared uniforms, `cutPlane`, `patchMat(mat, opts)`, `sweep(S, rdt)` |
 | `textures.js` | canvas-texture tools (`tileFbm`, `canvasTex`, `putField`, `wrapDraw`, `polyline`) and makers (`makeClayDetail`, `makeGroundDetail`, `makePuffTex`, `makeLeatherTex`, `woodTex`, `makeWickerTex`, `makeThatchTex`, `makeRoofTileTex`). Maker defaults are the bloomery's values |
+| `geometry.js` | building solids: `Batch` (merges pieces into one mesh), `logGeo`, `plankGeo`, `blockGeo`, `ringLathe`, `latheSolid`, `hollowTube`. Each piece stores its own axis and size (`aCtr`, `aAx`, `aUp`) so a cut through it can be tested |
+| `surfaces.js` | material snippets for `patchMat`: triplanar stone/clay/wood, `PIECE` (the `inside` test for batches of pieces), `WOOD` (end grain and lengthwise grain on cut faces) |
+| `particles.js` | `Particles` (one pool per kind: smoke, sparks, drips, dust…), `sparkColor`, `createFlames` (camera-facing flame cards; call `face()` each frame) |
+| `flow.js` | `ribbon` (a channel along a curve), `lavaMat` (iron and slag with a moving front), `waterMat` |
+| `landscape.js` | outdoor only: `makeGround`, `makeGrass`, `spruceGeo`, `birchGeo`, `plant` (scatters instances), `makeRidge` (distant hills) |
 | `sky.js` | outdoor only: `createSky` (dome, sun disc, stars), `SKY_GLSL` (`skyCol(dir)`, e.g. for water reflections), `createDaylight` (hemi + fill + shadowed sun), `makeFillFollower` |
 | `tod.js` | `createTOD(presets, initial, apply)` blends named presets (strings → Color, arrays → normalised Vector3); `applyOutdoor(d, env)` does sky/fog/lights/exposure/bloom/cap light. Page-specific keys (fire, smoke) go in the presets and are read from `tod.cur` |
 | `camera.js` | `createFlights` (`flyTo`, `jump`, `update`), `createViewOffset` (keeps the subject clear of the panel) |
@@ -80,7 +86,7 @@ New entries copy a built page's `index.html` + `main.js` and replace the scene, 
 - UI (from `mountChrome`): an icon-only time-of-day toggle (pass `tod: null` for none), a **Cross-section** toggle with an ⓘ note (`cutInfo` is the page's `<p>` explaining what it shows), and a view-options dropdown (Labels, Pause, Sound). The reader-facing word is "cross-section", never "cutaway". Keys: arrows, C, L, Space, M.
 - Parts: `{ name, at, cam, text, flip?, cut?, keepCut? }`. `cut` shows only with the cross-section on. With the cross-section on, outside labels stay, and only labels on a clipped solid on the sliced-away half hide, unless `keepCut`. Stages: `{ id, kicker, title, body, facts?, chem?, note?, cam, state }`; `onStage(i, st, s)` applies `state` to the scene.
 - **Sound**: the page's `sources(au)` gets the context, the `world`/`work` buses and the building blocks (`place`, `hum`, `burst`, `tone`, `crackle`, `chirp`, `blub`, `chance`, …), and returns `{ build, frame(dt, rdt) }`. No sound files. Pause silences `work` and keeps `world` (ambience). Use `au.ran`/`Math.random`, never the page's seeded `rand`, so the visuals don't change. The setting is saved in `localStorage` (`ironworks-sound`). Check levels from `javascript_tool` with an `AnalyserNode` on `window.<page>.AUD.out` (RMS ≈ 0.04–0.09, no clipping); the click that starts audio has to be a real `computer` click.
-- Expose a debug handle on `window` (`window.bloomery`, `window.blastFurnace`) for checks from `javascript_tool`.
+- Expose a debug handle on `window` (`window.bloomery`, `window.blastFurnace`, `window.europeFurnace`) for checks from `javascript_tool`.
 - State the reconstruction choices to the user at the end (which site/period it's modelled on, what's conjectural, no people modelled).
 
 ### Scene setting
@@ -90,7 +96,7 @@ New entries copy a built page's `index.html` + `main.js` and replace the scene, 
 - In every scene: no people are modelled, and the page names the site and period it's based on.
 
 ### Cross-section technique
-A global clipping plane `cutPlane = Plane((0,0,-1), cz)` removes z > cz. `sweep()` eases it from `from` to `to`; `noCut` is a z beyond the whole scene. `patchMat` makes closed solids DoubleSide, and back faces are shaded as a flat section "cap" at `capP`, where the view ray crosses the plane (only where it actually crosses: `capHit`). Holes (tap arch, tuyères) are cut with a shader `discard` against analytic volumes, using the page GLSL passed as `glsl` (e.g. the China page's `GLSL_FURN`). `capDepth: true` writes `gl_FragDepth` at `capP` via `SU.uProjView`, which `startLoop` refreshes every frame. `planes: [...]` clips by an intersection of planes instead (China's blast pipes).
+A global clipping plane `cutPlane = Plane((0,0,-1), cz)` removes z > cz. `sweep()` eases it from `from` to `to`; `noCut` is a z beyond the whole scene. `patchMat` makes closed solids DoubleSide, and back faces are shaded as a flat section "cap" at `capP`, where the view ray crosses the plane (only where it actually crosses: `capHit`). Holes (tap arch, tuyères) are cut with a shader `discard` against analytic volumes, using the page GLSL passed as `glsl` (e.g. the China page's `GLSL_FURN`). `capDepth: true` writes `gl_FragDepth` at `capP` via `SU.uProjView`, which `startLoop` refreshes every frame. `planes: [...]` clips by an intersection of planes instead (China's blast pipes). `inside: '<GLSL condition on capP>'` draws a cap only where the plane really passes through the solid. Use it with `capDepth` for many small solids in one mesh (stones, logs) or hollow ones.
 
 ## three.js r187 gotchas
 - `PCFSoftShadowMap` is gone; use `PCFShadowMap`. `THREE.Clock` is deprecated; use `THREE.Timer`.
@@ -99,6 +105,7 @@ A global clipping plane `cutPlane = Plane((0,0,-1), cz)` removes z > cz. `sweep(
 
 ## Blockers hit before, and how they were solved
 - **Cap faces drawn over everything when the cross-section was off.** The China furnace looked like a flat tan shape with a dark blob, and an earlier session misread this as "too dark". Fix: shade back faces as caps only where the plane actually slices the solid. If a page looks wrong with the cross-section off, suspect the cap logic before the lighting.
+- **Caps of stones and logs painted over the whole view.** With `capDepth`, pieces the plane misses still wrote cap depth onto it. Fix: pass `inside` (`...PIECE` or `...WOOD` from `surfaces.js`). If a solid shows streaks or looks inside out instead, its lathe profile is wound the wrong way: outer surfaces run top → out → down.
 - **Running out of context/usage mid-build.** Pages are large (the China `main.js` is ~2000 lines). Build in chunks, and verify each stage early rather than at the end. When resuming, check every step, the cross-section, labels and mobile, not just the first view.
 - **`javascript_tool` timed out (45 s) on frame-rate checks.** `requestAnimationFrame` doesn't run while the browser pane is hidden. Show the pane first (`mcp__ccd_view__show_pane` "preview"), keep scripts short, and add a `setTimeout` fallback to any rAF promise.
 - **`THREE` isn't global inside the page**, so `new b.scene.constructor` tricks failed. For raycasts from `javascript_tool` on a built page, `await import('https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js')` (the same instance the import map loads) and use the `window.<page>` handle. In dev, three comes from Vite's `node_modules` copy instead.
