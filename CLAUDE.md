@@ -29,6 +29,11 @@ A timeline of every topic, grouped by era, with a plain inline (non-module) scri
 
 When adding a topic, keep to this scope (iron and steel), use the naming rule, and don't invent pages for empty folders unless asked.
 
+## Planned: game mode (on hold)
+[docs/plans/game-mode.md](docs/plans/game-mode.md) is an approved design for a first-person, unlockable **Play** mode beside each era's preview. **It starts once all 11 eras have a finished preview, not before.**
+- Building a preview: read its section "For the previews built before this starts", so the scene can later be walked through. Don't build any game code early.
+- Finishing the last preview: tell the user the condition is met and that game mode is next.
+
 ## Commands
 
 ```sh
@@ -83,7 +88,7 @@ NNNNN-slug/
 A page's `main.js` reads top to bottom: imports → `mountChrome` → `makeRandom(seed)` → furnace numbers → `createStage` / `createFlights` → `createCutaway` → textures → sky, fog and lights → terrain → furnace → bellows → workshop → particles → content → `createLabels` → state `S` + `createStoryUI` → page animation functions → `createTOD` → `createAudio` → `window.<page>` debug handle → `ui.start()` → `startLoop`. Keep this order: page objects referenced in `createTOD`'s `apply` and in `onStage` must exist by the time those run. `onPick: (k) => ui.showPart(k)` can name `ui` before it is defined because it only runs on a click.
 
 ### Page conventions
-New entries copy a built page's `index.html` + `main.js` and replace the scene, content and sound. Reuse `shared/` rather than copying code into the page. If something new is reusable (an interior shell, a crane, brick or steel textures, an interior TOD/lighting helper), put it in `shared/`. Shared changes affect every page, so re-check all built pages after changing `shared/`.
+New entries copy a built page's `index.html` + `main.js` and replace the scene, content and sound. Reuse `shared/` rather than copying code into the page. **New shared modules are encouraged: build one when a page first needs it, and make it reusable.** If a new era needs something `shared/` lacks and later eras could use it (an interior shell, a crane, brick or steel textures, an interior TOD/lighting helper), put it in `shared/` with options for what will vary (size, colour, period details), and add it to the module table above. Don't build a module that no page uses yet. Shared changes affect every page, so re-check all built pages after changing `shared/`.
 - `index.html`: `<title>`, a `<meta name="claude:search" content="...">` description, fonts (Cormorant Garamond + Inter), `<link rel="stylesheet" href="../shared/page.css">`, `#loading`, `header.title` with h1 + one-line subtitle, `<script type="module" src="./main.js">`.
 - UI (from `mountChrome`): an icon-only time-of-day toggle (pass `tod: null` for none), a **Cross-section** toggle with an ⓘ note (`cutInfo` is the page's `<p>` explaining what it shows), and a view-options dropdown (Labels, Pause, Sound). The reader-facing word is "cross-section", never "cutaway". Keys: arrows, C, L, Space, M.
 - Parts: `{ name, at, cam, text, flip?, cut?, keepCut? }`. `cut` shows only with the cross-section on. With the cross-section on, outside labels stay, and only labels on a clipped solid on the sliced-away half hide, unless `keepCut`. Stages: `{ id, kicker, title, body, facts?, chem?, note?, cam, state }`; `onStage(i, st, s)` applies `state` to the scene.

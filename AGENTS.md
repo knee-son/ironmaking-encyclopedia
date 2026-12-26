@@ -29,6 +29,11 @@ A timeline of every topic, grouped by era, with a plain inline (non-module) scri
 
 When adding a topic, keep to this scope (iron and steel), use the naming rule, and don't invent pages for empty folders unless asked.
 
+## Planned: game mode (on hold)
+[docs/plans/game-mode.md](docs/plans/game-mode.md) is an approved design for a first-person, unlockable **Play** mode beside each era's preview. **It starts once all 11 eras have a finished preview, not before.**
+- Building a preview: read its section "For the previews built before this starts", so the scene can later be walked through. Don't build any game code early.
+- Finishing the last preview: tell the user the condition is met and that game mode is next.
+
 ## Commands
 
 ```sh
