@@ -1,13 +1,22 @@
-/* Loading screen of every page: the title in white on black, over a thin line with a light running along it.
+/* Loading screen of every page: a hammer striking an anvil, in white outline on black, over the title.
    Markup, first thing in <body>, so it shows before any script runs:
-     <div id="loading"><div><b>Title</b><i aria-hidden="true"></i></div></div>
-   Only transform is animated: the browser can keep that moving while a
-   page's script is busy building its scene. Add .gone to hide it. */
+     <div id="loading"><div><div class="strike" aria-hidden="true"><i></i><i></i></div><b>Title</b></div></div>
+   Only transform and opacity are animated: the browser can keep those moving
+   while a page's script is busy building its scene. Add .gone to hide it. */
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:#000;color:#fff;z-index:10;transition:opacity .8s,visibility 0s .8s}
 #loading.gone{opacity:0;visibility:hidden;pointer-events:none}
 #loading>div{text-align:center;padding:0 24px}
 #loading b{display:block;font:500 32px/1.1 var(--serif)}
-#loading i{display:block;position:relative;width:120px;height:1px;margin:22px auto 0;overflow:hidden;background:#333}
-#loading i::after{content:"";position:absolute;inset:0;width:40%;background:#fff;will-change:transform;animation:loading-run 1.4s ease-in-out infinite}
-@keyframes loading-run{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
-@media (prefers-reduced-motion:reduce){#loading i::after{animation:none;transform:translateX(75%)}}
+/* the anvil */
+.strike{position:relative;width:190px;height:150px;margin:0 auto 14px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 190 150' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M22 82H154V100Q132 102 124 112 119 120 125 129L140 135V145H62V135L77 129Q83 120 78 112 75 106 70 102H66Q40 102 22 82Z'/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
+.strike i{position:absolute;will-change:transform,opacity}
+/* the hammer, turning about the far end of its handle */
+.strike i:nth-child(1){left:78px;top:39px;width:84px;height:42px;transform-origin:80px 21px;animation:strike-swing 1.3s infinite;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 42' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 1H25L27 4V38L25 41H5L3 38V4ZM27 18H78Q81 21 78 24H27'/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
+/* the lines that fly off at each blow */
+.strike i:nth-child(2){left:43px;top:46px;width:100px;height:34px;transform-origin:50% 100%;opacity:0;animation:strike-spark 1.3s infinite;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 34' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M28 28L14 24M30 20L20 10M72 28L86 24M70 20L78 12'/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
+@keyframes strike-swing{0%{transform:rotate(0);animation-timing-function:ease-out}8%{transform:rotate(3deg);animation-timing-function:ease-in-out}62%{transform:rotate(42deg);animation-timing-function:cubic-bezier(.6,0,1,.6)}100%{transform:rotate(0)}}
+@keyframes strike-spark{0%{opacity:1;transform:scale(.7);animation-timing-function:ease-out}28%,100%{opacity:0;transform:scale(1.25)}}
+@media (prefers-reduced-motion:reduce){
+  .strike i:nth-child(1){animation:none;transform:rotate(20deg)}
+  .strike i:nth-child(2){animation:none}
+}

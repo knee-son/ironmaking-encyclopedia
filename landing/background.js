@@ -22,14 +22,16 @@ import { createCasting } from './casting.js';
 
 // The picture sits behind words, so it is graded dark: each scene's own exposure sets how much of it comes
 // out of the shadows, then BRIGHTNESS, after tone mapping, caps the hot metal, which exposure barely dims.
-const BRIGHTNESS = 0.6;
+// VIGNETTE is how much of the light the corners lose.
+const BRIGHTNESS = 0.6, VIGNETTE = 0.85;
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uBright: { value: BRIGHTNESS } },
+  uniforms: { tDiffuse: { value: null }, uBright: { value: BRIGHTNESS }, uVig: { value: VIGNETTE } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   // the half-step of noise hides banding in the darks
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uBright; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uBright, uVig; varying vec2 vUv;
     void main(){ float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-      gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb * uBright + n / 255.0, 1.0); }`,
+      float v = 1.0 - uVig * smoothstep(0.3, 1.0, length(vUv - 0.5) * 1.4142);
+      gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb * uBright * v + n / 255.0, 1.0); }`,
 };
 const FADE = 2.4;                                  // seconds two scenes overlap
 const say = (type, detail) => dispatchEvent(new CustomEvent(type, { detail }));
@@ -123,7 +125,7 @@ async function start() {
   canvas.addEventListener('webglcontextlost', () => { play(false); document.documentElement.classList.remove('bg-on'); });
 
   // for checks from the console: landing.show(1, 5) jumps to the second scene, 5 s in, and holds it
-  window.landing = { scenes, renderer, bright: grade.uniforms.uBright, get ratio() { return ratio; }, get state() { return { cur, next, playing, t: scenes[cur].t, ratio }; }, play,
+  window.landing = { scenes, renderer, bright: grade.uniforms.uBright, vignette: grade.uniforms.uVig, get ratio() { return ratio; }, get state() { return { cur, next, playing, t: scenes[cur].t, ratio }; }, play,
     show(i, t, blend) { play(false); next = -1; cur = i; const s = scenes[i]; s.enter(); s.t = 0; while (s.t < t) step(s, 1 / 60); if (blend) { advance(0); } else { pass.a = s; pass.b = null; } draw(); } };
 
   for (const i of [1, 2]) { await new Promise((r) => setTimeout(r, 600)); await make(i); }
