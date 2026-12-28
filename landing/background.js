@@ -4,9 +4,8 @@
    ---------------------------------------------------------------------
    It only decorates. The timeline's own script in index.html doesn't wait
    for it, and with no WebGL (or no CDN) the page keeps its plain backdrop.
-   It tells that script about itself through events on window:
+   It tells that script about itself through an event on window:
      landing-ready   the first frame is on the canvas (or there won't be one)
-     landing-motion  detail = playing? (from here); landing-toggle (to here)
    One scene is built before the first frame, the others just after it.
    ===================================================================== */
 import * as THREE from 'three';
@@ -97,17 +96,15 @@ async function start() {
   function play(on) {
     if (on === playing) return; playing = on; cancelAnimationFrame(raf);
     if (on) { last = performance.now(); slow.n = slow.late = slow.stuck = 0; raf = requestAnimationFrame(tick); }
-    say('landing-motion', on);
   }
 
   resize(); await make(0);
-  let want = !reduceMotion; try { want = { on: true, off: false }[localStorage.getItem('ironworks-landing')] ?? want; } catch { /* private mode */ }
+  const want = !reduceMotion;
   if (!want) for (const s = scenes[0]; s.t < s.still;) step(s, 1 / 60);   // a still with the sparks in the air
   advance(0); composer.render();
-  document.documentElement.classList.add('bg-on'); say('landing-ready', true); play(want); say('landing-motion', want);
+  document.documentElement.classList.add('bg-on'); say('landing-ready', true); play(want);
 
   new ResizeObserver(() => resize()).observe(canvas);
-  addEventListener('landing-toggle', () => { play(!playing); try { localStorage.setItem('ironworks-landing', playing ? 'on' : 'off'); } catch { /* private mode */ } });
   canvas.addEventListener('webglcontextlost', () => { play(false); document.documentElement.classList.remove('bg-on'); });
 
   // for checks from the console: landing.show(1, 5) jumps to the second scene, 5 s in, and holds it

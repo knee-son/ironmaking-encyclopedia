@@ -26,15 +26,9 @@ a{color:inherit}
 #shade::before{background:linear-gradient(90deg,rgba(13,11,10,.86),rgba(13,11,10,.6) 34%,rgba(13,11,10,0) 62%),linear-gradient(0deg,rgba(13,11,10,.7),transparent 22%)}
 #shade::after{background:#0d0b0a;opacity:var(--dim-bg,0)}
 .bg-on #shade{opacity:1}
-#motion{position:fixed;right:18px;bottom:18px;z-index:5;width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--glass);color:var(--muted);cursor:pointer;display:none;place-items:center}
-.bg-on #motion{display:grid}
-#motion:hover{color:#fff}
-#motion svg{width:18px;height:18px;fill:currentColor}
-#motion .p,#motion.off .s{display:none}
-#motion.off .p{display:block}
 
 /* hero */
-header{min-height:86vh;min-height:86svh;padding:48px 0;display:flex;align-items:center;position:relative}
+header{padding:48px 0 8px;position:relative}
 header .wrap{width:100%;max-width:1240px}
 .kicker{color:var(--hot);font-weight:600;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
 h1{font:600 clamp(48px,min(8.4vw,18vh),108px)/.98 var(--serif);margin:12px 0 16px;text-shadow:0 0 40px rgba(255,138,61,.25),0 2px 24px rgba(0,0,0,.6)}
@@ -42,12 +36,9 @@ h1{font:600 clamp(48px,min(8.4vw,18vh),108px)/.98 var(--serif);margin:12px 0 16p
 .progress{margin:26px 0 0;display:inline-flex;align-items:center;gap:12px;background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:13.5px;color:var(--muted)}
 .bar{width:140px;height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c2410c,var(--hot));box-shadow:0 0 10px var(--hot);transition:width .8s}
-.begin{display:table;margin-top:26px;padding:12px 22px;border-radius:999px;border:1px solid rgba(255,138,61,.55);background:rgba(255,138,61,.16);color:#fff;font-weight:600;font-size:15px;text-decoration:none;transition:background .25s}
-.begin:hover{background:rgba(255,138,61,.3)}
-@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 
 /* timeline */
-main{padding:20px 0 60px}
+main{padding-bottom:60px}
 .era{margin:36px 0 8px;display:flex;align-items:baseline;gap:14px}
 .era h2{font:600 30px/1 var(--serif);margin:0}
 .era span{color:var(--dim);font-size:13px}
@@ -81,16 +72,15 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);fon
 
 /* tall pages: words above, picture below (background.js frames the scenes to match) */
 @media (max-width:860px) and (max-aspect-ratio:5/4),(max-aspect-ratio:1/1){
-  header{min-height:94vh;min-height:94svh;align-items:flex-start;padding:52px 0 30px;text-align:center}
+  header{text-align:center}
   .lede{margin:0 auto}
-  .begin{margin-left:auto;margin-right:auto}
   #shade::before{background:linear-gradient(180deg,rgba(13,11,10,.85),rgba(13,11,10,.55) 40%,rgba(13,11,10,0) 62%),linear-gradient(0deg,rgba(13,11,10,.6),transparent 16%)}
 }
 @media (max-height:480px){
-  header{padding:24px 0}
+  header{padding-top:24px}
   h1{margin:8px 0 10px}
   .lede{font-size:14.5px}
-  .progress,.begin{margin-top:14px}
+  .progress{margin-top:14px}
 }
 @media (max-width:640px){
   .lede{font-size:15.5px}
@@ -106,7 +96,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);fon
 </style>
 </head>
 <body>
-<div id="loading" role="status"><div><div class="strike" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><b>Iron &amp; Steel</b><span id="loadmsg">Lighting the forge…</span></div></div>
+<div id="loading" role="status"><div><b>Iron &amp; Steel</b><i aria-hidden="true"></i></div></div>
 <canvas id="bg" aria-hidden="true"></canvas>
 <div id="shade" aria-hidden="true"></div>
 <header>
@@ -115,7 +105,6 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);fon
     <h1>Iron &amp; Steel</h1>
     <p class="lede">Three thousand years of furnaces, from the clay bloomery to the oxygen converter. Each entry is an interactive 3D reconstruction you can orbit, cut open and step through.</p>
     <div class="progress" id="progress" aria-live="polite"><span id="count">Checking entries…</span><div class="bar"><i id="fill"></i></div></div>
-    <a class="begin" href="#timeline">See the timeline ↓</a>
   </div>
 </header>
 
@@ -123,8 +112,6 @@ footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);fon
 <div class="wrap"><p class="note" id="offline" hidden>This browser couldn't check whether some entries are finished, so they're shown as links. An unfinished one opens an empty folder.</p></div>
 
 <footer class="wrap">Reconstructions are built with three.js. Dates are approximate for ancient entries.</footer>
-<button id="motion" type="button" aria-label="Pause the background" title="Pause the background"><svg class="s" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3h3.5v12H4zM10.5 3H14v12h-3.5z"/></svg><svg class="p" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 2.5v13l10.5-6.5z"/></svg></button>
-
 <script>
 /* ─────────────────────────────────────────────────────────────────────────
    TOPICS: one line per folder. This is the only list to edit.
@@ -272,21 +259,15 @@ Promise.all(entries.map((e) => check(e).then(render))).then(() => {
   if (entries.some((e) => e.state === "unknown")) $("#offline").hidden = false;
 });
 
-/* ── loading screen, background shade and pause button ───────────────
+/* ── loading screen and background shade ───────────────────────────
    landing/background.js draws the moving picture and reports here through
    events. The page never waits for it longer than LOAD_MAX: if three.js is
    slow, blocked or WebGL is off, the timeline shows on the plain backdrop. */
 (() => {
-  const LOAD_MAX = 5000, root = document.documentElement, btn = $("#motion");
+  const LOAD_MAX = 5000, root = document.documentElement;
   const done = () => $("#loading").classList.add("gone");
   addEventListener("landing-ready", done);
   setTimeout(done, LOAD_MAX);
-  addEventListener("landing-motion", (e) => {
-    btn.classList.toggle("off", !e.detail);
-    btn.title = e.detail ? "Pause the background" : "Play the background";
-    btn.setAttribute("aria-label", btn.title);
-  });
-  btn.addEventListener("click", () => dispatchEvent(new Event("landing-toggle")));
   const dim = () => root.style.setProperty("--dim-bg", (0.7 * Math.min(1, scrollY / (innerHeight * 0.6))).toFixed(3));
   addEventListener("scroll", dim, { passive: true });
   dim();
