@@ -1,0 +1,32 @@
+/* Loading screen of every page: a hammer striking a glowing bar on an anvil.
+   Markup, first thing in <body>, so it shows before any script runs:
+     <div id="loading"><div><div class="strike" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><b>Title</b><span id="loadmsg">…</span></div></div>
+   Only transform and opacity are animated: the browser can keep those moving
+   while a page's script is busy building its scene. Add .gone to hide it. */
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#0d0b0a;z-index:10;transition:opacity .8s,visibility 0s .8s}
+#loading.gone{opacity:0;visibility:hidden;pointer-events:none}
+#loading>div{text-align:center;padding:0 24px}
+#loading b{display:block;font:600 44px/1 var(--serif);margin-bottom:10px}
+#loading span{color:var(--muted);font-size:14px}
+.strike{position:relative;width:190px;height:150px;margin:0 auto 22px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 190 150'%3E%3Cpath fill='%23544c45' d='M22 84q18 17 44 17h4v-20H22zM70 81h84v20q-22 2-30 12-5 8 1 17l15 6v10H62v-10l15-6q6-9 1-17-3-6-8-12z'/%3E%3Cpath fill='%238a7f74' d='M22 81h132v4H22z'/%3E%3C/svg%3E") center/contain no-repeat}
+.strike i{position:absolute;will-change:transform,opacity}
+/* the hammer, turning about the far end of its handle */
+.strike i:nth-child(1){left:78px;top:33px;width:120px;height:42px;transform-origin:118px 21px;animation:strike-swing 1.15s infinite;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 42'%3E%3Cpath fill='%23946b45' d='M20 17l98-1q3 5 0 10l-98-1z'/%3E%3Cpath fill='%23b9ada0' d='M5 0h20l2 4v34l-2 4H5l-2-4V4z'/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
+/* the bar, and the light it throws at each blow */
+.strike i:nth-child(2){left:70px;top:75px;width:56px;height:6px;border-radius:2px;background:linear-gradient(90deg,#c2410c,#ffb05c 35%,#ff8a3d 65%,#7c2d12)}
+.strike i:nth-child(3){left:3px;top:-12px;width:180px;height:180px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,150,70,.55),rgba(255,110,40,.16) 45%,transparent);animation:strike-flash 1.15s infinite}
+.strike i:nth-child(n+4){left:92px;top:73px;width:5px;height:5px;border-radius:50%;background:#ffc27a;opacity:0;animation:strike-spark 1.15s infinite}
+.strike i:nth-child(4){--x:-62px;--y:-34px}
+.strike i:nth-child(5){--x:-34px;--y:-58px}
+.strike i:nth-child(6){--x:44px;--y:-46px}
+.strike i:nth-child(7){--x:66px;--y:-16px}
+@keyframes strike-swing{0%{transform:rotate(0);animation-timing-function:ease-out}8%{transform:rotate(3deg);animation-timing-function:ease-in-out}62%{transform:rotate(34deg);animation-timing-function:cubic-bezier(.6,0,1,.6)}100%{transform:rotate(0)}}
+@keyframes strike-flash{0%{opacity:1;transform:scale(1)}45%,97%{opacity:.25;transform:scale(.72)}100%{opacity:1;transform:scale(1)}}
+@keyframes strike-spark{0%{opacity:1;transform:none;animation-timing-function:ease-out}35%{opacity:.9;transform:translate(var(--x),var(--y))}60%,100%{opacity:0;transform:translate(calc(var(--x)*1.25),calc(var(--y)*.35)) scale(.4)}}
+@media (prefers-reduced-motion:reduce){
+  .strike i:nth-child(1){animation:none;transform:rotate(16deg)}
+  .strike i:nth-child(3){animation:none;opacity:.4}
+  .strike i:nth-child(n+4){animation:none}
+}

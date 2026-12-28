@@ -1,4 +1,4 @@
-/* Shared look of every entry page: title, text panel, tool bar, step navigation, labels, loading screen.
+/* Shared look of every entry page: title, text panel, tool bar, step navigation, labels. The loading screen is in loading.css.
    Page-specific tweaks go in a <style> in the page after this file. */
 :root{color-scheme:dark;--ink:#f3ede4;--muted:#b9ad9e;--glass:rgba(20,18,17,.74);--line:rgba(255,238,215,.13);--hot:#ff8a3d;--co:#a9c1ff;--serif:"Cormorant Garamond",Georgia,"Palatino Linotype",serif;--sans:Inter,"Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
@@ -75,11 +75,6 @@ button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
 .zone b{display:block;font:600 16px/1.1 var(--serif)}
 .zone span{color:#e6d8c6}
 .zone em{font-style:normal}
-#loading{position:fixed;inset:0;display:grid;place-items:center;background:#0d0b0a;z-index:10;transition:opacity .8s}
-#loading div{text-align:center}
-#loading b{display:block;font:600 44px/1 var(--serif);margin-bottom:10px}
-#loading span{color:var(--muted);font-size:14px}
-#loading.gone{opacity:0;pointer-events:none}
 @media (max-width:760px){
   .title{left:14px;top:12px}
   .title h1{font-size:32px}
