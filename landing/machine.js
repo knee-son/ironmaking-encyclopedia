@@ -36,7 +36,7 @@ export function createMachine(env) {
   const mote = (age = 0) => ({ x: rr(-3.5, 3.5), y: rr(0, 4.5), z: rr(-1, 2.4), vx: rr(0.02, 0.1), vy: rr(-0.03, 0.04), vz: 0, r: 0.9, g: 0.6, b: 0.35, a: 0, size: rr(0.008, 0.022), life: rr(5, 10) });
   return {
     name: 'wheels', scene, camera, dur: 11.5, still: 3,
-    frame: { target: [0.45, 2.05, 0], dir: [-0.5, 0.1, 1], w: 5.4, h: 4.3 },
+    exposure: 0.9, frame: { target: [0.45, 2.05, 0], dir: [-0.5, 0.1, 1], w: 5.4, h: 4.3 },
     enter() { dust.list.length = 0; for (let i = 0; i < 100; i++) dust.emit(mote()); },
     update(t, dt) {
       const a = -t * 0.85;                         // the main shaft, radians

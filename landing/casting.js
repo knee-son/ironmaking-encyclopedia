@@ -93,7 +93,7 @@ export function createCasting(env) {
 
   return {
     name: 'pour', scene, camera, dur: 15, still: 6.4,
-    frame: { target: [0.3, 0.88, 0.25], dir: [-0.38, 0.42, 1], w: 5.0, h: 3.5 },
+    exposure: 0.5, frame: { target: [0.3, 0.88, 0.25], dir: [-0.38, 0.42, 1], w: 5.0, h: 3.5 },
     enter() { sparks.list.length = fume.list.length = 0; },
     update(t, dt) {
       uTime.value = t;

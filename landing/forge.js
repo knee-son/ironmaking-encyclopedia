@@ -85,7 +85,7 @@ export function createForge(env) {
   }
   return {
     name: 'anvil', scene, camera, dur: 11.5, still: PERIOD * 2 + STRIKE + 0.13,
-    frame: { target: [0.42, 1.08, 0], dir: [-0.42, 0.3, 1], w: 2.5, h: 1.75 },
+    exposure: 0.75, frame: { target: [0.42, 1.08, 0], dir: [-0.42, 0.3, 1], w: 2.5, h: 1.75 },
     enter() { blow = 0; flash = 0; sparks.list.length = 0; },
     update(t, dt) {
       U.uTime.value = t;

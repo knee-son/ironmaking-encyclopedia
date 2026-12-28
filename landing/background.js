@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { $, sstep, reduceMotion } from '../shared/core.js';
@@ -19,6 +20,17 @@ import { createForge } from './forge.js';
 import { createMachine } from './machine.js';
 import { createCasting } from './casting.js';
 
+// The picture sits behind words, so it is graded dark: each scene's own exposure sets how much of it comes
+// out of the shadows, then BRIGHTNESS, after tone mapping, caps the hot metal, which exposure barely dims.
+const BRIGHTNESS = 0.6;
+const GRADE = {
+  uniforms: { tDiffuse: { value: null }, uBright: { value: BRIGHTNESS } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  // the half-step of noise hides banding in the darks
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uBright; varying vec2 vUv;
+    void main(){ float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb * uBright + n / 255.0, 1.0); }`,
+};
 const FADE = 2.4;                                  // seconds two scenes overlap
 const say = (type, detail) => dispatchEvent(new CustomEvent(type, { detail }));
 
@@ -42,23 +54,26 @@ class ScenesPass extends Pass {
 
 async function start() {
   const canvas = $('#bg'), phone = matchMedia('(pointer: coarse) and (max-width: 900px)').matches;
-  const tallQ = matchMedia('(max-width: 860px) and (max-aspect-ratio: 5/4), (max-aspect-ratio: 1/1)'), isTall = () => tallQ.matches; // same condition as the hero's CSS
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   const samples = phone ? 2 : 4, composer = new EffectComposer(renderer), pass = new ScenesPass(samples), bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.5, 0.9);
   composer.addPass(pass); composer.addPass(bloom); composer.addPass(new OutputPass());
+  const grade = new ShaderPass(GRADE); composer.addPass(grade);
+  function draw() {
+    const a = pass.a.exposure; renderer.toneMappingExposure = pass.b ? a + (pass.b.exposure - a) * pass.mix : a; composer.render();
+  }
 
   const env = makeEnv(renderer), scenes = [], makers = [createForge, createMachine, createCasting];
   let ratio = Math.min(devicePixelRatio, phone ? 1.25 : 1.5), W = 0, H = 0;
   function resize(force) {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!force && w === W && h === H) return; W = w; H = h;
     renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); composer.setPixelRatio(ratio); composer.setSize(W, H);
-    for (const s of scenes) if (s) fitCamera(s.camera, s.frame, W, H, isTall());
-    if (!playing && scenes[cur]) { advance(0); composer.render(); }
+    for (const s of scenes) if (s) fitCamera(s.camera, s.frame, W, H);
+    if (!playing && scenes[cur]) { advance(0); draw(); }
   }
   async function make(i) {
-    const s = makers[i](env); fitCamera(s.camera, s.frame, W, H, isTall()); s.enter(); s.t = 0; step(s, 0.001);
+    const s = makers[i](env); fitCamera(s.camera, s.frame, W, H); s.enter(); s.t = 0; step(s, 0.001);
     renderer.setRenderTarget(pass.rt);              // compile for the target it will be drawn to, then draw once:
     const compiling = renderer.compileAsync(s.scene, s.camera); renderer.setRenderTarget(null); await compiling; // shadows and buffers
     renderer.setRenderTarget(pass.rt); renderer.render(s.scene, s.camera); renderer.setRenderTarget(null); scenes[i] = s; // are set up on first use
@@ -88,10 +103,10 @@ async function start() {
   }
   function tick(now) {
     raf = requestAnimationFrame(tick);
-    // behind the timeline the picture is dimmed, so every other frame is enough
+    // once the page is scrolled down to the cards, every other frame is enough
     const calm = scrollY > innerHeight * 0.7; half = calm && !half; if (half) return;
     const gap = (now - last) / 1000; last = now; if (!calm) watch(gap);
-    advance(Math.min(Math.max(gap, 0), 0.05)); composer.render();
+    advance(Math.min(Math.max(gap, 0), 0.05)); draw();
   }
   function play(on) {
     if (on === playing) return; playing = on; cancelAnimationFrame(raf);
@@ -101,15 +116,15 @@ async function start() {
   resize(); await make(0);
   const want = !reduceMotion;
   if (!want) for (const s = scenes[0]; s.t < s.still;) step(s, 1 / 60);   // a still with the sparks in the air
-  advance(0); composer.render();
+  advance(0); draw();
   document.documentElement.classList.add('bg-on'); say('landing-ready', true); play(want);
 
   new ResizeObserver(() => resize()).observe(canvas);
   canvas.addEventListener('webglcontextlost', () => { play(false); document.documentElement.classList.remove('bg-on'); });
 
   // for checks from the console: landing.show(1, 5) jumps to the second scene, 5 s in, and holds it
-  window.landing = { scenes, renderer, get ratio() { return ratio; }, get state() { return { cur, next, playing, t: scenes[cur].t, ratio }; }, play,
-    show(i, t, blend) { play(false); next = -1; cur = i; const s = scenes[i]; s.enter(); s.t = 0; while (s.t < t) step(s, 1 / 60); if (blend) { advance(0); } else { pass.a = s; pass.b = null; } composer.render(); } };
+  window.landing = { scenes, renderer, bright: grade.uniforms.uBright, get ratio() { return ratio; }, get state() { return { cur, next, playing, t: scenes[cur].t, ratio }; }, play,
+    show(i, t, blend) { play(false); next = -1; cur = i; const s = scenes[i]; s.enter(); s.t = 0; while (s.t < t) step(s, 1 / 60); if (blend) { advance(0); } else { pass.a = s; pass.b = null; } draw(); } };
 
   for (const i of [1, 2]) { await new Promise((r) => setTimeout(r, 600)); await make(i); }
 }

@@ -9,7 +9,7 @@
    pulley, gear      wheels on a z axis, centred on the origin
    meshAngle         the angle that makes a driven gear mesh with its driver
    belt              an open flat belt round two pulleys, moved by run(s)
-   fitCamera         frames a box of w × h metres in the free part of the page
+   fitCamera         fills the page with a box of w × h metres, centred
    ===================================================================== */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -129,12 +129,13 @@ export function belt(c1, r1, c2, r2, z, width, mat, parent) {
 }
 
 /* ---------- framing ---------- */
-// The words take the left side of a wide page and the top of a tall one; the subject gets the rest.
-export function fitCamera(cam, { target, dir, w, h }, W, H, tall) {
-  const fov = 32, k = 2 * Math.tan(fov * Math.PI / 360), aspect = W / H, aw = tall ? 1.12 : 0.62, ah = tall ? 0.56 : 0.94;
-  const dist = Math.max(h / (ah * k), w / (aw * k * aspect));
+// A backdrop, not a picture beside the words: the subject is centred and fills the page, and its edges
+// may run off it (a tall page crops its sides).
+export function fitCamera(cam, { target, dir, w, h }, W, H) {
+  const fov = 32, k = 2 * Math.tan(fov * Math.PI / 360), aspect = W / H;
+  const dist = Math.max(h / k, w / (1.7 * k * aspect));
   cam.fov = fov; cam.aspect = aspect; cam.near = 0.1; cam.far = 60;
-  cam.setViewOffset(W, H, tall ? 0 : -0.19 * W, tall ? -0.2 * H : 0, W, H);
+  cam.updateProjectionMatrix();
   cam.userData.fit = { t: V3(...target), d: V3(...dir).normalize(), dist };
 }
 const UP = V3(0, 1, 0);
