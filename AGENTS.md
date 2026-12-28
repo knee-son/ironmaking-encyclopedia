@@ -19,8 +19,9 @@ Other schemes failed: a leading `-` or `BC`/`AD` prefix sorts BC years backwards
 |---|---|---|
 | `08800-bloomery` | ~1200 BCE | built (Day/Dusk/Night, opens on Day) |
 | `09500-blast-furnace-china` | ~500 BCE (modelled on Han, Guxingzhen Furnace No. 1, ~100 CE) | built (Day/Dusk/Night, opens on Dusk) |
+| `09700-crucible-steel-india` | ~300 BCE (modelled on Buchanan's 1800 record of Karnataka; no furnace of 300 BCE survives) | built (Day/Dusk/Night, opens on Day) |
 | `11150-blast-furnace-europe` | ~1150 CE (modelled on Lapphyttan, Sweden, ~1150–1350) | built (Day/Dusk/Night, opens on Dusk) |
-| `09700-crucible-steel-india`, `11709-blast-furnace-coke` … `11952-basic-oxygen-furnace` | | empty placeholders |
+| `11709-blast-furnace-coke` … `11952-basic-oxygen-furnace` | | empty placeholders |
 
 The number is only for the repo. **URLs use the slug alone** (`08800-bloomery` → `/bloomery/`), so slugs must be unique. `scripts/entries.mjs` maps slug → folder for both the dev server (the `short-urls` plugin in `vite.config.js`) and the build. Its `OLD_URLS` lists the three pages published under numbered URLs, which the build turns into redirects; don't add new entries to it.
 
@@ -93,7 +94,7 @@ New entries copy a built page's `index.html` + `main.js` and replace the scene, 
 - UI (from `mountChrome`): an icon-only time-of-day toggle (pass `tod: null` for none), a **Cross-section** toggle with an ⓘ note (`cutInfo` is the page's `<p>` explaining what it shows), and a view-options dropdown (Labels, Pause, Sound). The reader-facing word is "cross-section", never "cutaway". Keys: arrows, C, L, Space, M.
 - Parts: `{ name, at, cam, text, flip?, cut?, keepCut? }`. `cut` shows only with the cross-section on. With the cross-section on, outside labels stay, and only labels on a clipped solid on the sliced-away half hide, unless `keepCut`. Stages: `{ id, kicker, title, body, facts?, chem?, note?, cam, state }`; `onStage(i, st, s)` applies `state` to the scene.
 - **Sound**: the page's `sources(au)` gets the context, the `world`/`work` buses and the building blocks (`place`, `hum`, `burst`, `tone`, `crackle`, `chirp`, `blub`, `chance`, …), and returns `{ build, frame(dt, rdt) }`. No sound files. Pause silences `work` and keeps `world` (ambience). Use `au.ran`/`Math.random`, never the page's seeded `rand`, so the visuals don't change. The setting is saved in `localStorage` (`ironworks-sound`). Check levels from `javascript_tool` with an `AnalyserNode` on `window.<page>.AUD.out` (RMS ≈ 0.04–0.09, no clipping); the click that starts audio has to be a real `computer` click.
-- Expose a debug handle on `window` (`window.bloomery`, `window.blastFurnace`, `window.europeFurnace`) for checks from `javascript_tool`.
+- Expose a debug handle on `window` (`window.bloomery`, `window.blastFurnace`, `window.crucibleIndia`, `window.europeFurnace`) for checks from `javascript_tool`.
 - State the reconstruction choices to the user at the end (which site/period it's modelled on, what's conjectural, no people modelled).
 
 ### Scene setting

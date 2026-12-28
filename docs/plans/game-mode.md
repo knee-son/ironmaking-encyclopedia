@@ -2,7 +2,7 @@
 
 Status: **approved 2026-12-26, on hold**. Nothing is built.
 
-**Start when:** all 11 eras have a finished preview, meaning every `NNNNN-slug/` folder has an `index.html` and the landing page reads "11 of 11 entries built". As of 2026-12-26 it is 3 of 11 (bloomery, China, Europe).
+**Start when:** all 11 eras have a finished preview, meaning every `NNNNN-slug/` folder has an `index.html` and the landing page reads "11 of 11 entries built". As of 2026-12-28 it is 4 of 11 (bloomery, China, India, Europe).
 
 **When that is true:** tell the owner the condition is met, compare this design with `shared/` as it is by then, write the implementation plan for phase 1 (see [Build order](#build-order)), then build it.
 

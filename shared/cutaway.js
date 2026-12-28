@@ -14,6 +14,7 @@
      key        program cache key (give every differently patched material its own)
      clip       false: not cut by the cross-section
      planes     clip by these planes (intersection) instead of [cutPlane]
+     recess     cut this far behind the plane, leaving room for what lies in front (not with `planes`)
      uniforms   extra uniforms
      vPars vMain vBegin            vertex shader additions
      fPars color cap emissive normal discard post capDepth   fragment additions
@@ -44,10 +45,13 @@ export function createCutaway({ FY, glsl = '', noCut, from, to, dur = 1.3 }) {
     uProjView: { value: new THREE.Matrix4() },
   };
   const cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), noCut);
+  const recessed = [];   // [plane, how far behind the cut]
 
   function patchMat(mat, o = {}) {
     const clip = o.clip !== false;
     if (clip) { mat.clippingPlanes = o.planes || [cutPlane]; mat.clipIntersection = !!o.planes; mat.clipShadows = true; mat.side = THREE.DoubleSide; }
+    const back = o.recess || 0;
+    if (clip && back) { const p = new THREE.Plane(new THREE.Vector3(0, 0, -1), cutPlane.constant - back); recessed.push([p, back]); mat.clippingPlanes = [p]; }
     const key = (clip ? 'c:' : 'n:') + (o.key || 'x');
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (sh) => {
@@ -82,7 +86,7 @@ if (!gl_FrontFacing) {
   // only where the view ray crosses the cut plane before reaching this face; with no cut
   // (or from behind the plane) the face keeps its own position and depth
   vec3 rd = vWPos - cameraPosition; float dz = rd.z; if (abs(dz) < 1e-5) dz = 1e-5;
-  float ct = (uCutZ - cameraPosition.z) / dz;
+  float ct = (uCutZ - ${back.toFixed(4)} - cameraPosition.z) / dz;
   if (ct > 0.0 && ct < 1.0) { capP = cameraPosition + rd * ct; capHit = true; }${o.inside ? `
   if (!capHit || !(${o.inside})) discard;` : ''}
 }
@@ -113,6 +117,7 @@ ${o.normal}`);
     S.cut = clamp(S.cut + Math.sign(S.cutT - S.cut) * rdt / dur, Math.min(S.cut, S.cutT), Math.max(S.cut, S.cutT));
     const cz = S.cut <= 0.0001 ? noCut : lerp(from, to, easeIO(S.cut));
     cutPlane.constant = cz; SU.uCutZ.value = cz;
+    for (const [p, back] of recessed) p.constant = cz - back;
     return cz;
   }
 

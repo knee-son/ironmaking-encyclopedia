@@ -114,6 +114,36 @@ export function willowGeo(seed, geo) {
   }
   return mergeGeometries(parts.map(noUV));
 }
+// a palmyra (toddy) palm: a straight dark trunk and a round head of stiff, pleated fan leaves; the oldest hang dead below
+export function palmyraGeo(seed, geo, { h = 8, leaves = 26 } = {}) {
+  const r = mulberry32(seed), trunk = new THREE.CylinderGeometry(0.15, 0.24, h, 9, 8), tp = trunk.attributes.position, lean = (r() - 0.5) * 0.7;
+  trunk.translate(0, h / 2, 0); for (let i = 0; i < tp.count; i++) { const t = tp.getY(i) / h; tp.setX(i, tp.getX(i) * (1 + 0.5 * Math.pow(1 - t, 6)) + lean * t * t); tp.setZ(i, tp.getZ(i) * (1 + 0.5 * Math.pow(1 - t, 6))); }
+  trunk.computeVertexNormals(); const parts = [geo.paint(trunk, C('#5a5048'), C('#2f2822'), 2)], fresh = C('#3f5a2c'), pale = C('#7c8a45'), dead = C('#8a7148'), c = new THREE.Color();
+  for (let k = 0; k < leaves; k++) {
+    const t = k / (leaves - 1), el = -0.95 + 2.35 * Math.pow(t, 0.8), az = k * 2.4 + r() * 0.5, stalk = 0.75 + r() * 0.25, R = 0.62 + r() * 0.2, N = 14, pos = [], col = [];
+    c.copy(el < -0.45 ? dead : fresh).lerp(pale, r() * 0.45);
+    const tip = (j) => { const a = -1.75 + 3.5 * j / N, d = R * (j % 2 ? 1 : 0.8) * (1 - 0.12 * Math.abs(a)); return [stalk + Math.cos(a) * d, (j % 2 ? 0.05 : -0.05) - 0.12 * d, Math.sin(a) * d]; };
+    const tri = (a, b, d, k0, k1) => { pos.push(...a, ...b, ...d); for (const q of [k0, k1, k1]) col.push(c.r * q, c.g * q, c.b * q); };
+    tri([0, 0, -0.02], [0, 0, 0.02], [stalk, 0, 0], 0.7, 0.8);
+    for (let j = 0; j < N; j++) tri([stalk, 0, 0], tip(j), tip(j + 1), 0.6, 1.05);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.rotateX((r() - 0.5) * 0.9); g.rotateZ(el); g.rotateY(az); g.translate(lean, h, 0); g.computeVertexNormals(); parts.push(g);
+  }
+  return mergeGeometries(parts.map(noUV));
+}
+// a dry-country shrub about 1.2 m high; `flower` strews blossom over it (avaram's is yellow)
+export function shrubGeo(seed, geo, { dark = '#4a5a2a', light = '#8a9448', flower = null } = {}) {
+  const r = mulberry32(seed), parts = [];
+  for (let k = 0; k < 9; k++) {
+    const a = r() * TAU, d = 0.42 * Math.sqrt(r()), b = new THREE.IcosahedronGeometry(0.2 + r() * 0.16, 2); b.scale(1, 0.85, 1); b.translate(Math.cos(a) * d, 0.35 + r() * 0.55 * (1 - d), Math.sin(a) * d);
+    parts.push(crown(geo, b, [0.14, 9 + seed], dark, light, 2.5));
+  }
+  if (flower) for (let k = 0; k < 46; k++) {
+    const a = r() * TAU, e = r() * 1.35, R = 0.5 + r() * 0.12, b = new THREE.TetrahedronGeometry(0.035 + r() * 0.02); b.translate(Math.cos(a) * Math.cos(e) * R, 0.55 + Math.sin(e) * R, Math.sin(a) * Math.cos(e) * R);
+    parts.push(geo.paint(b, C(flower), C(flower)));
+  }
+  return mergeGeometries(parts.map(noUV));
+}
 export const treeMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true, side: THREE.DoubleSide });
 // n trees where pick() allows; it returns [x, y, z] or null
 export function plant(geo, mat, n, pick, rand, { min = 0.75, max = 1.35, cast = false } = {}) {

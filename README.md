@@ -10,7 +10,7 @@ An illustrated encyclopedia of iron and steelmaking, from the Iron Age bloomery 
 |---|---|---|
 | c. 1200 BCE | [Bloomery](08800-bloomery/) | Built |
 | c. 500 BCE | [Chinese Blast Furnace](09500-blast-furnace-china/) (modelled on the Han furnace at Guxingzhen) | Built |
-| c. 300 BCE | Crucible Steel in India | In preparation |
+| c. 300 BCE | [Crucible Steel in India](09700-crucible-steel-india/) (modelled on Francis Buchanan's record of 1800) | Built |
 | c. 1150 | [Blast Furnace in Europe](11150-blast-furnace-europe/) (modelled on Lapphyttan, Sweden) | Built |
 | 1709 | Coke Blast Furnace | In preparation |
 | 1740 | Crucible Steel in Sheffield | In preparation |

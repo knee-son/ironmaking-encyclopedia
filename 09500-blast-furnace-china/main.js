@@ -10,7 +10,7 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { setLoad, makeRandom, clamp, lerp, sstep, V3, C, TAU, easeIO, f4, piecewise, glslPW } from '../shared/core.js';
+import { setLoad, makeRandom, mulberry32, clamp, lerp, sstep, V3, C, TAU, easeIO, f4, piecewise, glslPW } from '../shared/core.js';
 import { createStage } from '../shared/stage.js';
 import { createCutaway } from '../shared/cutaway.js';
 import { tileFbm, canvasTex, putField, makeClayDetail, makeGroundDetail, makePuffTex, makeLeatherTex, woodTex, makeWickerTex, makeRoofTileTex } from '../shared/textures.js';
@@ -22,7 +22,8 @@ import { createFlights, createViewOffset } from '../shared/camera.js';
 import { createAudio } from '../shared/audio.js';
 import { startLoop } from '../shared/loop.js';
 import { Batch, logGeo, plankGeo, ringLathe, latheSolid, hollowTube, createGeo } from '../shared/geometry.js';
-import { TRIPLANAR, bumpN, PACKED } from '../shared/surfaces.js';
+import { TRIPLANAR, bumpN, PACKED, CHARGE } from '../shared/surfaces.js';
+import { createCharge } from '../shared/charge.js';
 import { Particles, createFlames, sparkColor } from '../shared/particles.js';
 import { ribbon, lavaMat, waterMat } from '../shared/flow.js';
 import { makeGround, makeGrass, poplarGeo, elmGeo, willowGeo, treeMat, plant, makeRidge } from '../shared/landscape.js';
@@ -510,7 +511,34 @@ const ironPool = new THREE.Mesh(ellLathe([
 ].reverse(), 96), ironPoolMat);
 furnace.add(ironPool);
 
+const slagMat = patchMat(new THREE.MeshStandardMaterial({ color: C('#1a0f0a'), roughness: 0.4 }), {
+  key: 'slaglayer', capDepth: true, discard: `if (capHit && !inShaft(capP - vec3(0.0, FY, 0.0), ${f4(IRON_TOP)}, ${f4(SLAG_TOP)})) discard;`, cap: '/* the same as outside */',
+  emissive: /* glsl */`{
+    vec3 lp = capP - vec3(0.0, FY, 0.0);
+    float n = bFbm(vec3(lp.x * 3.0 + uTime * 0.05, lp.y * 9.0, lp.z * 3.0 - uTime * 0.03));
+    float crust = smoothstep(0.55, 0.75, bFbm(vec3(lp.xz * 2.0, lp.y * 4.0) + 7.0));
+    float h = (0.6 + 0.28 * n) * (1.0 - 0.35 * crust);
+    totalEmissiveRadiance += heatRamp(h * 0.72) * h * 0.95 * uFire;
+  }`,
+});
+furnace.add(new THREE.Mesh(ellLathe([
+  { rx: 0, rz: 0, y: IRON_TOP }, ...[IRON_TOP, SLAG_TOP].map((y) => ({ rx: inRx(y) - 0.012, rz: inRz(y) - 0.012, y })), { rx: 0, rz: 0, y: SLAG_TOP },
+].reverse(), 96), slagMat));
+
 const BURDENU = { uDesc: { value: 0 } };
+const LAYER = 0.68, ORE_LAYER = 0.24;   // one round of charging, and the ore's share of it
+// a hollow of white-hot burning charcoal in front of each tuyere
+const RACEWAY = /* glsl */`
+float raceway(vec3 lp){
+  float rw = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float s = k == 0 ? 1.0 : -1.0;
+    vec2 dd = (lp.xy - vec2(s * 0.9, 0.9)) / vec2(0.5, 0.34);
+    float zf = max(smoothstep(0.55, 0.05, abs(lp.z - 0.75)), smoothstep(0.55, 0.05, abs(lp.z + 0.75)));
+    rw = max(rw, smoothstep(1.0, 0.3, length(dd) + 0.25 * bNoise(vec3(lp.xy * 6.0, uTime * 3.0))) * zf);
+  }
+  return rw;
+}`;
 const BURDEN_GLSL = /* glsl */`
 gEm = vec3(0.0);
 {
@@ -525,60 +553,74 @@ gEm = vec3(0.0);
     diffuseColor.rgb = col * (1.0 - 0.85 * gap) * (0.8 + 0.4 * bNoise(capP * 40.0));
     float f2 = bFbm(vec3(lp.xz * 2.5, uTime * 0.7));
     gEm = heatRamp(0.42 + 0.3 * f2) * (gap * (0.7 + 0.8 * f2) + 0.12 * (1.0 - ore) * f2) * (0.7 + 0.6 * uBlast);
-  } else if (ly < ${f4(SLAG_TOP)}) {
-    // the slag layer floating on the iron
-    float n = bFbm(vec3(lp.x * 3.0 + uTime * 0.05, ly * 9.0, lp.z * 3.0 - uTime * 0.03));
-    float crust = smoothstep(0.55, 0.75, bFbm(vec3(lp.xz * 2.0, ly * 4.0) + 7.0));
-    diffuseColor.rgb = vec3(0.1, 0.06, 0.04);
-    float h = (0.6 + 0.28 * n) * (1.0 - 0.35 * crust);
-    gEm = heatRamp(h * 0.72) * h * 0.95;
   } else {
     // a section through the sinking burden: layers of charcoal and of ore with limestone
     vec2 q = vec2(lp.x, ly + uDesc);
-    vec2 cid; vec3 vo = bVor(q / 0.12, cid);
-    float cyM = cid.y * 0.12, cly = cyM - uDesc, cyc = mod(cyM, 0.68), r = vo.z;
+    vec2 cid; vec3 vo = bVor(q / 0.1, cid);
+    float cyM = cid.y * 0.1, cly = cyM - uDesc, cyc = mod(cyM, ${f4(LAYER)}), r = vo.z;
     float type = 0.0;
-    if (cyc < 0.24) type = r < 0.6 ? 1.0 : (r < 0.76 ? 2.0 : 0.0); else type = r < 0.07 ? 1.0 : 0.0;
+    if (cyc < ${f4(ORE_LAYER)}) type = r < 0.6 ? 1.0 : (r < 0.76 ? 2.0 : 0.0); else type = r < 0.07 ? 1.0 : 0.0;
     float melt = smoothstep(1.85, 1.25, cly), calc = smoothstep(2.3, 1.7, cly);
     if (type == 1.0 && vo.x > 0.62 - 0.62 * melt) type = 0.0;   // ore shrinks as it melts
     if (type == 2.0 && vo.x > 0.62 - 0.62 * calc) type = 0.0;   // lime goes into the slag
-    float gap = smoothstep(0.11, 0.03, vo.y);
+    float hot = chargeHot(hh), lit = chargeLit(q / 0.1 - cid, cid, hh), gap = smoothstep(0.2, 0.02, vo.y);
+    vec3 glow = chargeGlow(hh, fl);
     vec3 col;
     if (type == 1.0) {
       col = mix(vec3(0.36, 0.13, 0.075), vec3(0.075, 0.07, 0.07), smoothstep(4.5, 3.7, cly));
       col = mix(col, vec3(0.36, 0.35, 0.34), smoothstep(3.0, 2.3, cly));
-      gEm = heatRamp(hh * 0.85) * hh * hh * 0.45 + heatRamp(0.88) * melt * 0.8 * fl;
+      gEm = glow * 0.62 * lit + heatRamp(0.88) * melt * 0.3 * fl;
     } else if (type == 2.0) {
       col = mix(vec3(0.52, 0.5, 0.47), vec3(0.82, 0.8, 0.76), smoothstep(3.4, 2.5, cly));
-      gEm = heatRamp(hh * 0.8) * hh * hh * 0.3;
+      col *= 1.0 - 0.75 * hot; gEm = glow * 0.75 * lit;
     } else {
       col = vec3(0.032, 0.03, 0.028) * (0.7 + 0.6 * bHash(vec3(floor(cid), 3.0)));
-      gEm = heatRamp(hh * 0.92) * hh * hh * (1.0 + 0.4 * fl) * 0.62;
+      gEm = glow * lit;
     }
-    col *= 1.0 - 0.85 * gap;
-    gEm = mix(gEm, heatRamp(hh * 0.95) * hh * (0.3 + 0.4 * fl), gap);
-    // the raceway: a hollow of white-hot burning charcoal in front of each tuyere
-    float rw = 0.0;
-    for (int k = 0; k < 2; k++) {
-      float s = k == 0 ? 1.0 : -1.0;
-      vec2 dd = (vec2(lp.x, ly) - vec2(s * 0.9, 0.9)) / vec2(0.5, 0.34);
-      float zf = max(smoothstep(0.55, 0.05, abs(lp.z - 0.75)), smoothstep(0.55, 0.05, abs(lp.z + 0.75)));
-      rw = max(rw, smoothstep(1.0, 0.3, length(dd) + 0.25 * bNoise(vec3(lp.x * 6.0, ly * 6.0, uTime * 3.0))) * zf);
-    }
+    col *= lit * (1.0 - 0.85 * gap) * (1.0 - 0.5 * hot);
+    gEm = mix(gEm, glow * mix(0.55, 1.1, hot), gap);
+    float rw = raceway(lp);
     col = mix(col, vec3(0.05), rw);
     gEm += heatRamp(0.9 + 0.1 * fl) * rw * (0.5 + 0.5 * uBlast) * fl;
     diffuseColor.rgb = col * (0.85 + 0.3 * bNoise(capP * 50.0));
   }
 }`;
 const burdenMat = patchMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
-  key: 'burden', capDepth: true, discard: `if (capHit && !inShaft(capP - vec3(0.0, FY, 0.0), ${f4(IRON_TOP)}, ${f4(STOCK)})) discard;`, uniforms: BURDENU, fPars: 'uniform float uDesc; vec3 gEm;',
+  key: 'burden', capDepth: true, recess: 0.2, discard: `if (capHit && !inShaft(capP - vec3(0.0, FY, 0.0), ${f4(SLAG_TOP)}, ${f4(STOCK)})) discard;`, uniforms: BURDENU, fPars: 'uniform float uDesc; vec3 gEm;' + CHARGE + RACEWAY,
   color: BURDEN_GLSL, cap: '/* shaded above */',
   emissive: 'totalEmissiveRadiance += gEm * uFire;',
 });
 const burden = new THREE.Mesh(ellLathe([
-  { rx: 0, rz: 0, y: IRON_TOP }, ...[IRON_TOP, 0.5, 0.95, 1.4, 1.9, 2.5, 3.3, 4.1, 4.9, STOCK].map((y) => ({ rx: inRx(y) - 0.012, rz: inRz(y) - 0.012, y })), { rx: 0, rz: 0, y: STOCK },
+  { rx: 0, rz: 0, y: SLAG_TOP }, ...[SLAG_TOP, 0.55, 0.95, 1.4, 1.9, 2.5, 3.3, 4.1, 4.9, STOCK].map((y) => ({ rx: inRx(y) - 0.012, rz: inRz(y) - 0.012, y })), { rx: 0, rz: 0, y: STOCK },
 ].reverse(), 96), burdenMat);
 furnace.add(burden);
+
+/* the lumps of the charge itself, in front of that section: 0 charcoal, 1 ore, 2 limestone */
+const chargeLumps = createCharge({
+  patchMat, rand: mulberry32(77), geo: lump(1, 0.3, 21), uDesc: BURDENU.uDesc, cutZ: CUT_Z, y0: SLAG_TOP, y1: STOCK, period: LAYER, pitch: 0.105,
+  halfW: (y, z) => inRx(y) * Math.sqrt(Math.max(0, 1 - (z / inRz(y)) ** 2)),
+  kind: (y, r) => {
+    const inOre = ((y % LAYER) + LAYER) % LAYER < ORE_LAYER, type = inOre ? (r < 0.62 ? 1 : r < 0.76 ? 2 : 0) : r < 0.05 ? 1 : 0;
+    return { type, size: type ? 0.045 + 0.021 * ((r * 97) % 1) : 0.055 + 0.03 * ((r * 97) % 1) };
+  },
+  glsl: {
+    size: 'float chargeSize(float type, vec3 lp){ return type > 1.5 ? smoothstep(1.7, 2.3, lp.y) : type > 0.5 ? smoothstep(1.25, 1.85, lp.y) : mix(0.78, 1.0, smoothstep(0.9, 2.4, lp.y)); }',
+    look: CHARGE + RACEWAY + /* glsl */`
+void chargeLook(float type, float rnd, vec3 lp, out vec3 col, out vec3 em){
+  float ly = lp.y, hh = heatAtG(ly), fl = 0.6 + 0.4 * rnd + 0.5 * bNoise(vec3(lp.x * 3.0, ly * 3.0 - uTime * 1.3, lp.z * 3.0)), hot = chargeHot(hh);
+  vec3 glow = chargeGlow(hh, fl) * 1.25;
+  if (type > 1.5) { col = mix(vec3(0.52, 0.5, 0.47), vec3(0.82, 0.8, 0.76), smoothstep(3.4, 2.5, ly)) * (1.0 - 0.75 * hot); em = glow * 0.75; }
+  else if (type > 0.5) {
+    col = mix(vec3(0.36, 0.13, 0.075), vec3(0.075, 0.07, 0.07), smoothstep(4.5, 3.7, ly));
+    col = mix(col, vec3(0.36, 0.35, 0.34), smoothstep(3.0, 2.3, ly)) * (0.75 + 0.5 * rnd);
+    em = glow * 0.62 + heatRamp(0.88) * smoothstep(1.85, 1.25, ly) * 0.3 * fl;
+  } else { col = vec3(0.032, 0.03, 0.028) * (0.7 + 0.8 * rnd); em = glow; }
+  col *= 1.0 - 0.5 * hot;
+  float rw = raceway(lp); col = mix(col, vec3(0.05), rw); em += heatRamp(0.9 + 0.1 * fl) * rw * (0.4 + 0.4 * uBlast) * fl;
+}`,
+  },
+});
+furnace.add(chargeLumps.mesh);
 
 /* lumps of charcoal and ore heaped on top of the charge */
 const lumpMat = patchMat(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0.08, flatShading: true }), {
@@ -1708,7 +1750,7 @@ startLoop({ stage, cutaway, S, flights, viewOffset, tod, followFill, labels, aud
   S.blastS += (blast - S.blastS) * Math.min(1, rdt * 6);
   S.fire += (S.fireT - S.fire) * Math.min(1, rdt * 0.8);
   SU.uFire.value = S.fire; SU.uBlast.value = S.blastS;
-  BURDENU.uDesc.value += dt * 0.035 * S.fire;
+  BURDENU.uDesc.value += dt * 0.035 * S.fire; chargeLumps.update(cz);
 
   const fl = 0.86 + 0.14 * n2(simT * 7, 1.3) + 0.06 * n2(simT * 23, 4.1);
   throatU.uPower.value = S.fire * (0.55 + 0.45 * S.blastS) * (0.92 + 0.12 * fl);

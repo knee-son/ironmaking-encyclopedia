@@ -9,6 +9,8 @@
    WOOD        PIECE, with end grain on the cut face
    PACKED(cell) loose pieces packed together, `cell` metres across, for the body
                of a heap: no bare mound shows between the pieces strewn on it
+   CHARGE      GLSL functions (put them in `fPars`) for the cut face of a furnace charge,
+               drawn as cells from bVor: rounded lumps under one even glow
    capBias     pulls a cut face toward the viewer, so that where solids
                overlap in the section the right one wins (needs capDepth)
    ===================================================================== */
@@ -26,6 +28,16 @@ export const PACKED = (cell) => ({
   color: `{ vec2 cid; vec3 v = bVor(vWPos.xz / ${cell.toFixed(4)}, cid); gPk = vec3(bHash2(cid), bHash2(cid + 7.3).x); diffuseColor.rgb *= (0.45 + 1.1 * gPk.z) * mix(0.25, 1.0, smoothstep(0.02, 0.22, v.y)); }`,
   normal: 'normal = normalize(normal + (viewMatrix * vec4(gPk - 0.5, 0.0)).xyz * 1.1);',
 });
+// hh: heat at this height, 0..1; fl: flicker, about 0.75..1.25; d: from the cell's centre, in cells
+export const CHARGE = /* glsl */`
+float chargeHot(float hh){ return smoothstep(0.35, 0.85, hh); }
+// a rounded, tilted lump lit from the upper left; the hotter it is, the more the glow drowns its shading
+float chargeLit(vec2 d, vec2 cid, float hh){
+  vec3 n = normalize(vec3(d * 1.7 + (bHash2(floor(cid)) - 0.5) * 0.8, 0.7));
+  return mix(0.35 + 0.95 * max(dot(n, normalize(vec3(-0.45, 0.75, 0.5))), 0.0), 1.0, 0.65 * chargeHot(hh));
+}
+vec3 chargeGlow(float hh, float fl){ return heatRamp(hh * 0.92) * mix(vec3(1.0), vec3(1.25, 1.0, 0.72), chargeHot(hh)) * hh * hh * (0.42 + 0.26 * fl); }
+`;
 export const bumpN = (s = 1.2, k = 2) => `if (gl_FrontFacing) { float hh = triD(vWPos, vWN, ${s.toFixed(3)}); normal = perturbN(-vViewPosition, normal, vec2(dFdx(hh), dFdy(hh)) * ${k.toFixed(3)}, faceDirection); }`;
 export const capBias = (k) => `if (capHit) capP = mix(capP, cameraPosition, ${k.toFixed(5)});`;
 // pieces from logGeo, plankGeo and blockGeo know their own extent, so a cross-section can tell which are cut
